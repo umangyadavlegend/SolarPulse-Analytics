@@ -111,3 +111,12 @@ Every future `git push` to `main` redeploys automatically.
 | Accounts disappear after redeploy | You are on ephemeral SQLite — set a managed `DATABASE_URL`. |
 | Login loops / session not kept | `COOKIE_SECURE=true` requires HTTPS; keep it `false` only for localhost. |
 | Build fails installing packages | Ensure Python 3.11+ (`PYTHON_VERSION` is pinned in `render.yaml`). |
+
+
+## Optional: AI summary for Smart Insights
+
+Smart Insights and the help box work with no API key. If you set
+`OPENAI_API_KEY` or `GEMINI_API_KEY` on the host, the dashboard adds
+an AI-written summary of *aggregate statistics only* (no raw rows or
+personal data are sent); any provider failure falls back to the
+built-in insights. Never commit these keys.

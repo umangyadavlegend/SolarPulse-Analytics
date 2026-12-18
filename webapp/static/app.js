@@ -33,9 +33,21 @@ function el(tag, text, className) {
 
 let currentPreview = null;
 
+const DOWNLOAD_FORMATS = ["csv", "tsv", "json", "xml", "md", "txt", "xlsx", "pdf"];
+
+function downloadButtons(container, baseUrl) {
+  container.textContent = "";
+  DOWNLOAD_FORMATS.forEach(function (fmt) {
+    const a = el("a", fmt.toUpperCase(), "button button-small button-secondary");
+    a.href = baseUrl + "?format=" + fmt;
+    a.setAttribute("download", "");
+    container.appendChild(a);
+  });
+}
+
 async function uploadFile(file) {
   const status = document.getElementById("upload-status");
-  status.textContent = "Uploading and extracting " + file.name + " ...";
+  status.textContent = "⏳ Uploading and extracting " + file.name + " ...";
   const form = new FormData();
   form.append("file", file);
   try {
@@ -115,19 +127,23 @@ function renderPreview(data) {
     });
   }
 
+  const textWrap = document.getElementById("preview-text-wrap");
   const textBox = document.getElementById("preview-text");
   if (data.text_preview) {
-    textBox.hidden = false;
+    textWrap.hidden = false;
     textBox.textContent = data.text_preview;
   } else {
-    textBox.hidden = true;
+    textWrap.hidden = true;
+    textBox.textContent = "";
   }
+  downloadButtons(document.getElementById("preview-downloads"),
+    "/api/imports/" + data.pending_id + "/download");
 
   document.getElementById("confirm-checkbox").checked = false;
   const button = document.getElementById("confirm-button");
   button.disabled = !data.importable;
   button.textContent = data.importable
-    ? "Confirm import"
+    ? "Confirm import of all " + data.total_rows + " row(s)"
     : "This file cannot be imported into analytics";
 }
 
@@ -145,7 +161,12 @@ async function confirmImport() {
   document.querySelectorAll("#preview-table td input").forEach(function (input) {
     rows[Number(input.dataset.row)][input.dataset.col] = input.value;
   });
-  status.textContent = "Importing verified data ...";
+  const button = document.getElementById("confirm-button");
+  button.disabled = true;
+  const originalLabel = button.textContent;
+  button.textContent = "⏳ Importing " + currentPreview.total_rows + " rows...";
+  status.textContent = "Importing " + currentPreview.total_rows +
+    " verified row(s)... large imports can take a few seconds.";
   try {
     const data = await api(
       "/api/imports/" + currentPreview.pending_id + "/confirm",
@@ -154,13 +175,15 @@ async function confirmImport() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ user_confirmed: true, rows: rows }),
       });
-    status.textContent = "Imported " + data.rows_imported +
+    status.textContent = "✅ Imported " + data.rows_imported +
       " verified row(s) into your account.";
     document.getElementById("preview").hidden = true;
     currentPreview = null;
-    await Promise.all([loadAnalytics(), loadHistory()]);
+    await Promise.all([loadAnalytics(), loadHistory(), loadInsights()]);
   } catch (err) {
-    status.textContent = err.message;
+    status.textContent = "❌ " + err.message;
+    button.disabled = false;
+    button.textContent = originalLabel;
   }
 }
 
@@ -234,6 +257,8 @@ async function loadAnalytics() {
       kpi(data.correlation_irradiance_power, "Irradiance-power correlation");
     }
     renderChart(data.series || []);
+    downloadButtons(document.getElementById("all-downloads"),
+      "/api/my-data/download");
     const details = document.getElementById("analytics-details");
     details.textContent = "";
     if (data.prediction && data.prediction.ok) {
@@ -260,7 +285,7 @@ async function loadHistory() {
     box.textContent = "";
     const table = el("table");
     const head = el("tr");
-    ["File", "Format", "Classification", "Rows", "Status", "When"]
+    ["File", "Format", "Classification", "Rows", "Status", "When", "Actions"]
       .forEach(function (h) { head.appendChild(el("th", h)); });
     table.appendChild(head);
     data.imports.forEach(function (item) {
@@ -269,6 +294,27 @@ async function loadHistory() {
        item.category.replace(/_/g, " "), item.row_count, item.status,
        item.created_at ? new Date(item.created_at).toLocaleString() : ""]
         .forEach(function (v) { tr.appendChild(el("td", v)); });
+      const actions = el("td", null, "actions-cell");
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", "Download format for " + item.filename);
+      DOWNLOAD_FORMATS.forEach(function (fmt) {
+        const opt = el("option", fmt.toUpperCase());
+        opt.value = fmt;
+        select.appendChild(opt);
+      });
+      const dl = el("a", "Download", "button button-small button-secondary");
+      dl.href = "/api/imports/" + item.id + "/download?format=csv";
+      dl.setAttribute("download", "");
+      select.addEventListener("change", function () {
+        dl.href = "/api/imports/" + item.id + "/download?format=" + select.value;
+      });
+      const del = el("button", "Delete", "button button-small button-danger");
+      del.type = "button";
+      del.addEventListener("click", function () { deleteImport(item, del); });
+      actions.appendChild(select);
+      actions.appendChild(dl);
+      actions.appendChild(del);
+      tr.appendChild(actions);
       table.appendChild(tr);
     });
     const wrap = el("div", null, "table-wrap");
@@ -276,6 +322,96 @@ async function loadHistory() {
     box.appendChild(wrap);
   } catch (err) {
     box.textContent = err.message;
+  }
+}
+
+async function deleteImport(item, button) {
+  if (!window.confirm("Delete import \"" + item.filename + "\" and its " +
+      item.row_count + " reading(s)? This cannot be undone.")) return;
+  button.disabled = true;
+  button.textContent = "Deleting...";
+  try {
+    const data = await api("/api/imports/" + item.id, { method: "DELETE" });
+    document.getElementById("delete-status").textContent =
+      "✅ Deleted " + item.filename + " (" + data.readings_deleted +
+      " reading(s) removed).";
+    await Promise.all([loadAnalytics(), loadHistory(), loadInsights()]);
+  } catch (err) {
+    document.getElementById("delete-status").textContent = "❌ " + err.message;
+    button.disabled = false;
+    button.textContent = "Delete";
+  }
+}
+
+async function deleteAllData() {
+  const typed = window.prompt(
+    "This permanently deletes ALL your imports and readings. " +
+    "Type DELETE to confirm:");
+  if (typed !== "DELETE") return;
+  const button = document.getElementById("delete-all-button");
+  const status = document.getElementById("delete-status");
+  button.disabled = true;
+  button.textContent = "⏳ Deleting all my data...";
+  try {
+    const data = await api("/api/my-data", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: "DELETE" }),
+    });
+    status.textContent = "✅ Deleted " + data.imports_deleted +
+      " import(s) and " + data.readings_deleted + " reading(s).";
+    await Promise.all([loadAnalytics(), loadHistory(), loadInsights()]);
+  } catch (err) {
+    status.textContent = "❌ " + err.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Delete all my imported data";
+  }
+}
+
+async function loadInsights() {
+  const box = document.getElementById("insights");
+  if (!box) return;
+  try {
+    const data = await api("/api/insights");
+    box.textContent = "";
+    box.classList.remove("muted");
+    if (data.ai_summary) {
+      const card = el("div", null, "insight-card");
+      card.appendChild(el("h3", "AI summary"));
+      card.appendChild(el("p", data.ai_summary));
+      box.appendChild(card);
+    }
+    (data.insights || []).forEach(function (insight) {
+      const card = el("div", null, "insight-card");
+      card.appendChild(el("h3", insight.title));
+      card.appendChild(el("p", insight.body));
+      box.appendChild(card);
+    });
+    (data.warnings || []).forEach(function (warning) {
+      box.appendChild(el("p", "⚠️ " + warning, "warning-list"));
+    });
+    box.appendChild(el("p", data.note || "", "muted"));
+  } catch (err) {
+    box.textContent = err.message;
+  }
+}
+
+async function askHelp() {
+  const input = document.getElementById("help-question");
+  const answer = document.getElementById("help-answer");
+  const question = input.value.trim();
+  if (!question) { answer.textContent = "Please type a question."; return; }
+  answer.textContent = "Thinking...";
+  try {
+    const data = await api("/api/help", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: question }),
+    });
+    answer.textContent = data.answer;
+  } catch (err) {
+    answer.textContent = err.message;
   }
 }
 
@@ -306,6 +442,15 @@ document.addEventListener("DOMContentLoaded", function () {
   }
   const confirm = document.getElementById("confirm-button");
   if (confirm) confirm.addEventListener("click", confirmImport);
+  const deleteAll = document.getElementById("delete-all-button");
+  if (deleteAll) deleteAll.addEventListener("click", deleteAllData);
+  const helpButton = document.getElementById("help-button");
+  if (helpButton) helpButton.addEventListener("click", askHelp);
+  const helpInput = document.getElementById("help-question");
+  if (helpInput) helpInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") askHelp();
+  });
   loadAnalytics();
   loadHistory();
+  loadInsights();
 });

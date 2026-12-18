@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Profile &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<section class="card profile-card">
+  <h1><span class="avatar avatar-large" aria-hidden="true">{{ user.name[:1]|upper }}</span>
+  {{ user.name }}</h1>
+  <dl class="profile-facts">
+    <dt>Email</dt><dd>{{ user.email }}</dd>
+    <dt>Email verified</dt><dd>{{ "Yes" if user.is_verified else "No" }}</dd>
+    <dt>Member since</dt>
+    <dd>{{ user.created_at.strftime("%d %B %Y") if user.created_at else "" }}</dd>
+    <dt>Imports</dt><dd>{{ import_count }}</dd>
+    <dt>Verified readings</dt><dd>{{ reading_count }}</dd>
+  </dl>
+  <p>
+    <a class="button button-secondary" href="{{ url_for('main.dashboard') }}">Go to dashboard</a>
+    <a class="button button-secondary" href="{{ url_for('main.dashboard') }}#history">Import history</a>
+  </p>
+</section>
+
+<section class="card profile-card">
+  <h2>Edit display name</h2>
+  <form method="post" action="{{ url_for('main.profile') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="update_name">
+    <label>Display name
+      <input type="text" name="name" value="{{ user.name }}"
+             minlength="2" maxlength="80" required>
+    </label>
+    <button type="submit" class="button button-block">Save name</button>
+  </form>
+</section>
+
+<section class="card profile-card">
+  <h2>Change password</h2>
+  <form method="post" action="{{ url_for('main.profile') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="change_password">
+    <label>Current password
+      <input type="password" name="current_password" required
+             autocomplete="current-password">
+    </label>
+    <label>New password
+      <input type="password" name="new_password" required
+             autocomplete="new-password">
+      <small>At least 8 characters, with letters and numbers.</small>
+    </label>
+    <label>Confirm new password
+      <input type="password" name="confirm_password" required
+             autocomplete="new-password">
+    </label>
+    <button type="submit" class="button button-block">Change password</button>
+  </form>
+  <p class="muted">Changing your password signs out your other sessions.</p>
+</section>
+{% endblock %}

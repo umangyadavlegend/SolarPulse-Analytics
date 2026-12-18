@@ -7,6 +7,8 @@ user's inbox would. Production code always uses real SMTP (or returns
 from __future__ import annotations
 
 import io
+import json
+import time
 import os
 import re
 import sys
@@ -18,6 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from webapp import create_app          # noqa: E402
+from webapp import routes as routesmod  # noqa: E402
 from webapp import db as dbmod         # noqa: E402
 from sqlalchemy import select, update  # noqa: E402
 
@@ -53,6 +56,7 @@ def csrf_from(html: str) -> str:
 
 class WebAppTestCase(unittest.TestCase):
     def setUp(self):
+        routesmod._rate_buckets.clear()  # isolate tests from rate limits
         self.tmp = tempfile.TemporaryDirectory()
         self.mailer = FakeMailer()
         self.app = create_app(
@@ -107,6 +111,43 @@ class WebAppTestCase(unittest.TestCase):
         cookie = client.get_cookie("solarpulse_csrf")
         self.assertIsNotNone(cookie)
         return cookie.value
+
+
+    # -- helpers for upgrade tests ------------------------------------
+    def login_user(self, client, email="user@example.com",
+                   password="password123", name="Test User"):
+        self.register_and_verify(client, email=email, password=password,
+                                 name=name)
+        response = self.login(client, email=email, password=password)
+        self.assertEqual(response.status_code, 302)
+
+    def upload_csv(self, client, payload: bytes, filename="data.csv"):
+        response = client.post(
+            "/api/imports/upload",
+            data={"file": (io.BytesIO(payload), filename)},
+            headers={"X-CSRF-Token": self.csrf_cookie(client)},
+            content_type="multipart/form-data")
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.get_json()
+
+    def confirm(self, client, pending_id, rows=None):
+        body = {"user_confirmed": True}
+        if rows is not None:
+            body["rows"] = rows
+        return client.post(
+            f"/api/imports/{pending_id}/confirm", json=body,
+            headers={"X-CSRF-Token": self.csrf_cookie(client)})
+
+    def import_sample(self, client):
+        sample = os.path.join(os.path.dirname(__file__), "..",
+                              "sample_data", "solar_readings.csv")
+        with open(sample, "rb") as fh:
+            preview = self.upload_csv(client, fh.read(),
+                                      "solar_readings.csv")
+        response = self.confirm(client, preview["pending_id"],
+                                preview["rows"])
+        self.assertEqual(response.status_code, 200, response.data)
+        return preview, response.get_json()["import_id"]
 
     # -- auth flow ----------------------------------------------------
     def test_full_auth_flow(self):
@@ -283,6 +324,239 @@ class WebAppTestCase(unittest.TestCase):
         self.assertEqual(analytics2["summary"]["row_count"], 0)
         self.assertEqual(
             second.get("/api/history").get_json()["imports"], [])
+
+    # -- upgrade: delete / export / faq / profile / insights ----------
+    def test_delete_import_and_delete_all(self):
+        self.login_user(self.client)
+        _, import_id = self.import_sample(self.client)
+        _, import_id2 = self.import_sample(self.client)
+        self.assertEqual(
+            self.client.get("/api/analytics").get_json()
+            ["summary"]["row_count"], 48)
+
+        # CSRF required.
+        response = self.client.delete(f"/api/imports/{import_id}")
+        self.assertEqual(response.status_code, 400)
+
+        response = self.client.delete(
+            f"/api/imports/{import_id}",
+            headers={"X-CSRF-Token": self.csrf_cookie(self.client)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["readings_deleted"], 24)
+        self.assertEqual(
+            self.client.get("/api/analytics").get_json()
+            ["summary"]["row_count"], 24)
+        history = self.client.get("/api/history").get_json()["imports"]
+        self.assertEqual([h["id"] for h in history], [import_id2])
+
+        # Delete-all needs explicit confirmation.
+        response = self.client.delete(
+            "/api/my-data", json={},
+            headers={"X-CSRF-Token": self.csrf_cookie(self.client)})
+        self.assertEqual(response.status_code, 400)
+        response = self.client.delete(
+            "/api/my-data", json={"confirm": "DELETE"},
+            headers={"X-CSRF-Token": self.csrf_cookie(self.client)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["imports_deleted"], 1)
+        self.assertEqual(response.get_json()["readings_deleted"], 24)
+        self.assertEqual(
+            self.client.get("/api/analytics").get_json()
+            ["summary"]["row_count"], 0)
+        self.assertEqual(
+            self.client.get("/api/history").get_json()["imports"], [])
+
+    def test_delete_and_export_ownership(self):
+        self.login_user(self.client)
+        preview, import_id = self.import_sample(self.client)
+        other = self.app.test_client()
+        self.login_user(other, email="other@example.com", name="Other")
+        token = self.csrf_cookie(other)
+        self.assertEqual(other.delete(
+            f"/api/imports/{import_id}",
+            headers={"X-CSRF-Token": token}).status_code, 404)
+        self.assertEqual(other.get(
+            f"/api/imports/{import_id}/download?format=csv"
+        ).status_code, 404)
+        self.assertEqual(other.get(
+            f"/api/imports/{preview['pending_id']}/download?format=csv"
+        ).status_code, 404)
+        # Owner data untouched; other delete-all does not affect owner.
+        other.delete("/api/my-data", json={"confirm": "DELETE"},
+                     headers={"X-CSRF-Token": token})
+        self.assertEqual(
+            self.client.get("/api/analytics").get_json()
+            ["summary"]["row_count"], 24)
+        # Unauthenticated blocked.
+        anon = self.app.test_client()
+        self.assertEqual(anon.get(
+            f"/api/imports/{import_id}/download").status_code, 401)
+        self.assertEqual(anon.get("/api/insights").status_code, 401)
+
+    def test_export_formats_preview_and_imported(self):
+        self.login_user(self.client)
+        sample = os.path.join(os.path.dirname(__file__), "..",
+                              "sample_data", "solar_readings.csv")
+        with open(sample, "rb") as fh:
+            preview = self.upload_csv(self.client, fh.read(),
+                                      "solar_readings.csv")
+        checks = {
+            "csv": (b"timestamp", "text/csv"),
+            "tsv": (b"timestamp\t", "tab-separated"),
+            "json": (b'"power_w"', "application/json"),
+            "xml": (b"<readings>", "application/xml"),
+            "md": (b"| timestamp |", "text/markdown"),
+            "txt": (b"timestamp", "text/plain"),
+            "xlsx": (b"PK", "spreadsheetml"),
+            "pdf": (b"%PDF", "application/pdf"),
+        }
+        for fmt, (needle, ctype) in checks.items():
+            r = self.client.get(
+                f"/api/imports/{preview['pending_id']}/download"
+                f"?format={fmt}")
+            self.assertEqual(r.status_code, 200, fmt)
+            self.assertIn(needle, r.data, fmt)
+            self.assertIn(ctype, r.headers["Content-Type"], fmt)
+            self.assertIn("attachment",
+                          r.headers["Content-Disposition"], fmt)
+            self.assertIn(f".{fmt}", r.headers["Content-Disposition"])
+        # JSON export parses and has all rows.
+        data = json.loads(self.client.get(
+            f"/api/imports/{preview['pending_id']}/download?format=json"
+        ).data)
+        self.assertEqual(len(data), 24)
+
+        response = self.confirm(self.client, preview["pending_id"],
+                                preview["rows"])
+        import_id = response.get_json()["import_id"]
+        for fmt, (needle, ctype) in checks.items():
+            r = self.client.get(
+                f"/api/imports/{import_id}/download?format={fmt}")
+            self.assertEqual(r.status_code, 200, fmt)
+            self.assertIn(needle, r.data, fmt)
+        r = self.client.get("/api/my-data/download?format=csv")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"power_w", r.data)
+        r = self.client.get(
+            f"/api/imports/{import_id}/download?format=exe")
+        self.assertEqual(r.status_code, 400)
+
+    def test_faq_and_profile(self):
+        # FAQ is public.
+        r = self.client.get("/faq")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("panel photograph", r.get_data(as_text=True))
+        # Profile requires login.
+        self.assertEqual(self.client.get("/profile").status_code, 302)
+
+        self.login_user(self.client)
+        self.import_sample(self.client)
+        r = self.client.get("/profile")
+        self.assertEqual(r.status_code, 200)
+        html = r.get_data(as_text=True)
+        self.assertIn("user@example.com", html)
+        self.assertIn("Member since", html)
+        self.assertIn(">24<", html)  # verified readings count
+
+        token = self.csrf_cookie(self.client)
+        r = self.client.post("/profile", data={
+            "csrf_token": token, "action": "update_name",
+            "name": "Renamed User"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(self.client.get("/api/me").get_json()
+                         ["user"]["name"], "Renamed User")
+        self.assertIn("Renamed User",
+                      self.client.get("/dashboard").get_data(as_text=True))
+
+        # Wrong current password rejected.
+        r = self.client.post("/profile", data={
+            "csrf_token": token, "action": "change_password",
+            "current_password": "wrongpass1",
+            "new_password": "newpassword789",
+            "confirm_password": "newpassword789"})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("incorrect",
+                      self.client.get("/profile").get_data(as_text=True))
+        # Correct change works; old password fails, new succeeds.
+        r = self.client.post("/profile", data={
+            "csrf_token": token, "action": "change_password",
+            "current_password": "password123",
+            "new_password": "newpassword789",
+            "confirm_password": "newpassword789"})
+        self.assertEqual(r.status_code, 302)
+        other = self.app.test_client()
+        self.assertEqual(self.login(other).status_code, 401)
+        self.assertEqual(
+            self.login(other, password="newpassword789").status_code, 302)
+
+    def test_insights_and_help(self):
+        self.login_user(self.client)
+        empty = self.client.get("/api/insights").get_json()
+        self.assertEqual(empty["row_count"], 0)
+        self.assertIn("No data yet", empty["insights"][0]["title"])
+
+        rows = ["timestamp,Location,irradiance_w_m2,power_w,energy_kwh"]
+        for i in range(20):
+            loc = "Alpha" if i % 2 == 0 else "Beta"
+            power = 500 + i * 10 if loc == "Alpha" else 200 + i * 5
+            rows.append(f"2026-01-{(i % 28) + 1:02d} 10:00:00,{loc},"
+                        f"{600 + i},{power},1.5")
+        preview = self.upload_csv(self.client,
+                                  ("\n".join(rows) + "\n").encode())
+        self.assertEqual(
+            self.confirm(self.client, preview["pending_id"]).status_code,
+            200)
+        data = self.client.get("/api/insights").get_json()
+        self.assertEqual(data["row_count"], 20)
+        titles = [i["title"] for i in data["insights"]]
+        self.assertIn("Peak power", titles)
+        bodies = " ".join(i["body"] for i in data["insights"])
+        self.assertIn("Alpha", bodies)  # best performer from extra_json
+        self.assertIn("never invented", data["note"])
+
+        token = self.csrf_cookie(self.client)
+        r = self.client.post("/api/help",
+                             json={"question": "how do I delete data?"},
+                             headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Delete", r.get_json()["answer"])
+        r = self.client.post("/api/help", json={"question": "  "},
+                             headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 400)
+
+    def test_large_import_fast_and_complete(self):
+        self.login_user(self.client)
+        lines = ["timestamp,irradiance_w_m2,temperature_c,power_w,"
+                 "energy_kwh"]
+        for i in range(2000):
+            lines.append(
+                f"2026-01-{(i % 28) + 1:02d} {(i % 24):02d}:00:00,"
+                f"{100 + i % 800},25.0,{50 + i % 700},0.5")
+        payload = ("\n".join(lines) + "\n").encode()
+        start = time.monotonic()
+        preview = self.upload_csv(self.client, payload, "large.csv")
+        self.assertEqual(preview["total_rows"], 2000)
+        # Preview is capped for fast rendering...
+        self.assertLessEqual(len(preview["rows"]), 100)
+        self.assertTrue(preview["preview_truncated"])
+        # ...but confirming with NO rows posted imports ALL rows.
+        response = self.confirm(self.client, preview["pending_id"])
+        elapsed = time.monotonic() - start
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.get_json()["rows_imported"], 2000)
+        self.assertLess(elapsed, 20)
+        analytics = self.client.get("/api/analytics").get_json()
+        self.assertEqual(analytics["summary"]["row_count"], 2000)
+
+    def test_extracted_text_is_cleaned(self):
+        from webapp.exporter import clean_extracted_text
+        cleaned, truncated = clean_extracted_text(
+            "Irradiance<br/>(W/m\u00b2) &amp; Temp&lt;br/&gt;done")
+        self.assertNotIn("<br", cleaned)
+        self.assertIn("&", cleaned)
+        long_clean, truncated = clean_extracted_text("x" * 5000)
+        self.assertTrue(truncated)
+        self.assertLess(len(long_clean), 1600)
 
 
 class BrevoMailerTestCase(unittest.TestCase):

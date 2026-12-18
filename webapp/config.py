@@ -68,6 +68,9 @@ def load_config(overrides: dict | None = None) -> dict:
         "OTP_MAX_ATTEMPTS": _int("OTP_MAX_ATTEMPTS", 5),
         "OTP_RESEND_COOLDOWN_SECONDS": _int(
             "OTP_RESEND_COOLDOWN_SECONDS", 60),
+        # Optional AI summary provider (Smart Insights works without).
+        "OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY", ""),
+        "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY", ""),
         "MAX_UPLOAD_MB": float(os.environ.get(
             "SOLARPULSE_MAX_UPLOAD_MB", "25") or 25),
         "TESTING": False,

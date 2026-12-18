@@ -9,15 +9,27 @@
 <body>
 <header class="site-header">
   <a class="brand" href="{{ url_for('main.index') }}">&#9728;&#65039; SolarPulse Analytics</a>
-  <nav aria-label="Main">
+  <button class="nav-toggle" type="button" aria-expanded="false"
+          aria-controls="main-nav" aria-label="Open menu">&#9776;</button>
+  <nav id="main-nav" aria-label="Main">
     {% if current_user %}
-      <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
-      <span class="nav-user">{{ current_user.name }}</span>
+      <a href="{{ url_for('main.dashboard') }}">&#127968; Home</a>
+      <a href="{{ url_for('main.dashboard') }}#import">&#11014;&#65039; Import</a>
+      <a href="{{ url_for('main.dashboard') }}#analytics">&#128202; Analytics</a>
+      <a href="{{ url_for('main.dashboard') }}#ai-assistant">&#129302; AI Assistant</a>
+      <a href="{{ url_for('main.dashboard') }}#history">&#128337; History</a>
+      <a href="{{ url_for('main.faq') }}">&#10067; FAQs</a>
+      <a class="nav-profile" href="{{ url_for('main.profile') }}">
+        <span class="avatar" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>
+        <span class="nav-user">{{ current_user.name }}</span>
+      </a>
       <form method="post" action="{{ url_for('main.logout') }}" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="link-button">Log out</button>
       </form>
     {% else %}
+      <a href="{{ url_for('main.index') }}">&#127968; Home</a>
+      <a href="{{ url_for('main.faq') }}">&#10067; FAQs</a>
       <a href="{{ url_for('main.login') }}">Log in</a>
       <a class="button button-small" href="{{ url_for('main.register') }}">Create account</a>
     {% endif %}
@@ -32,8 +44,10 @@
   {% block content %}{% endblock %}
 </main>
 <footer class="site-footer">
-  <p>SolarPulse Analytics &mdash; only user-verified numerical measurements enter analytics.</p>
+  <p>SolarPulse Analytics &mdash; only user-verified numerical measurements enter analytics.
+  &middot; <a href="{{ url_for('main.faq') }}">FAQs</a></p>
 </footer>
+<script src="{{ url_for('static', filename='nav.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

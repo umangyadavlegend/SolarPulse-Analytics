@@ -9,8 +9,8 @@ from collections import defaultdict, deque
 from datetime import timedelta
 from functools import wraps
 
-from flask import (Blueprint, current_app, flash, g, jsonify, redirect,
-                   render_template, request, url_for)
+from flask import (Blueprint, Response, current_app, flash, g, jsonify,
+                   redirect, render_template, request, url_for)
 from sqlalchemy import delete, func, insert, select, update
 
 from solarpulse.analytics import correlation, daily_energy, predict_power, summarise
@@ -20,6 +20,9 @@ from solarpulse.pipeline import process_bytes, verify_and_standardise
 from solarpulse.standardization import CANONICAL_SCHEMA
 
 from . import db as dbmod
+from .exporter import clean_extracted_text, export_rows, normalise_format
+from .exporter import safe_filename
+from .insights import answer_help, build_insights, maybe_llm_summary
 from .mailer import EmailNotConfigured, EmailSendFailed
 from .security import (hash_otp, hash_password, hash_token, new_otp_code,
                        new_session_token, password_problem, valid_email,
@@ -96,7 +99,9 @@ def load_current_user():
         expires = expires.replace(tzinfo=timezone.utc)
     if expires <= dbmod.utcnow() or not row["is_verified"]:
         return
-    g.user = {"id": row["id"], "name": row["name"], "email": row["email"]}
+    g.user = {"id": row["id"], "name": row["name"], "email": row["email"],
+              "is_verified": bool(row["is_verified"]),
+              "created_at": row["created_at"]}
 
 
 def login_required_page(view):
@@ -218,6 +223,76 @@ def index():
 @bp.route("/health")
 def health():
     return jsonify(status="ok", service="solarpulse-analytics")
+
+
+@bp.route("/faq")
+def faq():
+    return render_template("faq.html")
+
+
+@bp.route("/profile", methods=["GET", "POST"])
+@login_required_page
+def profile():
+    if request.method == "POST":
+        action = request.form.get("action", "")
+        if action == "update_name":
+            name = request.form.get("name", "").strip()
+            if len(name) < 2 or len(name) > 80:
+                flash("Please enter your name (2-80 characters).", "error")
+            else:
+                with _engine().begin() as conn:
+                    conn.execute(update(dbmod.users)
+                                 .where(dbmod.users.c.id == g.user["id"])
+                                 .values(name=name))
+                g.user["name"] = name
+                flash("Display name updated.", "success")
+            return redirect(url_for("main.profile"))
+        if action == "change_password":
+            current = request.form.get("current_password", "")
+            new = request.form.get("new_password", "")
+            confirm = request.form.get("confirm_password", "")
+            if _rate_limited(f"pwchange:{g.user['id']}", 10, 600):
+                flash("Too many attempts. Please wait a few minutes.",
+                      "error")
+                return redirect(url_for("main.profile"))
+            problem = password_problem(new)
+            if problem is None and new != confirm:
+                problem = "New passwords do not match."
+            if problem:
+                flash(problem, "error")
+                return redirect(url_for("main.profile"))
+            with _engine().begin() as conn:
+                user = conn.execute(
+                    select(dbmod.users).where(
+                        dbmod.users.c.id == g.user["id"])
+                ).mappings().first()
+                if user is None or not verify_password(
+                        current, user["password_hash"]):
+                    flash("Current password is incorrect.", "error")
+                    return redirect(url_for("main.profile"))
+                conn.execute(update(dbmod.users)
+                             .where(dbmod.users.c.id == g.user["id"])
+                             .values(password_hash=hash_password(new)))
+                # Sign out other sessions; keep this one working.
+                token = request.cookies.get(SESSION_COOKIE, "")
+                conn.execute(delete(dbmod.sessions).where(
+                    dbmod.sessions.c.user_id == g.user["id"],
+                    dbmod.sessions.c.token_hash != hash_token(token)))
+            flash("Password changed. Other sessions were signed out.",
+                  "success")
+            return redirect(url_for("main.profile"))
+        flash("Unknown action.", "error")
+        return redirect(url_for("main.profile"))
+    with _engine().connect() as conn:
+        import_count = conn.execute(
+            select(func.count()).select_from(dbmod.imports).where(
+                dbmod.imports.c.user_id == g.user["id"])).scalar() or 0
+        reading_count = conn.execute(
+            select(func.count()).select_from(dbmod.readings).where(
+                dbmod.readings.c.user_id == g.user["id"])).scalar() or 0
+    return render_template("profile.html", user=g.user,
+                           import_count=import_count,
+                           reading_count=reading_count)
 
 
 # ----------------------------------------------------------------------
@@ -519,7 +594,10 @@ def api_upload():
             errors_json=json.dumps(result.errors),
             text_preview=result.text[:4000],
             created_at=now, expires_at=now + timedelta(hours=2)))
-    preview_rows = result.rows[:200]
+    preview_rows = result.rows[:100]
+    validation = result.validation.to_dict()
+    validation["issues"] = validation.get("issues", [])[:50]
+    clean_text, text_truncated = clean_extracted_text(result.text)
     return jsonify(
         pending_id=pending_id,
         filename=result.filename,
@@ -531,11 +609,12 @@ def api_upload():
         rows=preview_rows,
         total_rows=len(result.rows),
         preview_truncated=len(result.rows) > len(preview_rows),
-        validation=result.validation.to_dict(),
+        validation=validation,
         warnings=result.warnings,
         errors=result.errors,
         detected_parameters=result.detected_parameters,
-        text_preview=result.text[:2000],
+        text_preview=clean_text,
+        text_truncated=text_truncated,
         importable=result.category not in (
             FileCategory.SOLAR_PANEL_PHOTOGRAPH,
             FileCategory.UNSUPPORTED_OR_UNRELATED) and bool(result.rows),
@@ -613,6 +692,10 @@ def api_confirm_import(pending_id: str):
             validation_summary=report.summary(),
             created_at=dbmod.utcnow()))
         import_id = import_result.inserted_primary_key[0]
+        # Bulk insert in ONE executemany round-trip per chunk. The old
+        # per-row execute() meant thousands of sequential queries to a
+        # remote DB (Neon), which is what made large imports crawl.
+        bulk = []
         for row in standardised:
             values = {"user_id": g.user["id"], "import_id": import_id,
                       "timestamp": row.get("timestamp")}
@@ -622,8 +705,12 @@ def api_confirm_import(pending_id: str):
                     values[key] = value
                 elif key != "timestamp":
                     extra[key] = value
+            for field in dbmod.NUMERIC_READING_FIELDS:
+                values.setdefault(field, None)
             values["extra_json"] = json.dumps(extra, default=str)
-            conn.execute(insert(dbmod.readings).values(**values))
+            bulk.append(values)
+        for start in range(0, len(bulk), 1000):
+            conn.execute(insert(dbmod.readings), bulk[start:start + 1000])
         conn.execute(delete(dbmod.pending_imports).where(
             dbmod.pending_imports.c.id == pending_id))
     return jsonify(ok=True, import_id=import_id,
@@ -631,7 +718,8 @@ def api_confirm_import(pending_id: str):
                    validation=report.to_dict())
 
 
-def _user_readings(conn, user_id: int) -> list[dict]:
+def _user_readings(conn, user_id: int,
+                   include_extra: bool = False) -> list[dict]:
     rows = conn.execute(
         select(dbmod.readings)
         .where(dbmod.readings.c.user_id == user_id)
@@ -642,6 +730,11 @@ def _user_readings(conn, user_id: int) -> list[dict]:
         item = {"timestamp": row["timestamp"]}
         for field in dbmod.NUMERIC_READING_FIELDS:
             item[field] = row[field]
+        if include_extra:
+            try:
+                item["extra"] = json.loads(row["extra_json"] or "{}")
+            except (ValueError, TypeError):
+                item["extra"] = {}
         out.append(item)
     return out
 
@@ -682,3 +775,167 @@ def api_history():
         "created_at": r["created_at"].isoformat()
         if r["created_at"] else None,
     } for r in rows])
+
+
+# ----------------------------------------------------------------------
+# Delete data, downloads, AI insights / help
+# ----------------------------------------------------------------------
+@bp.route("/api/imports/<int:import_id>", methods=["DELETE"])
+@login_required_api
+def api_delete_import(import_id: int):
+    with _engine().begin() as conn:
+        owned = conn.execute(
+            select(dbmod.imports.c.id).where(
+                dbmod.imports.c.id == import_id,
+                dbmod.imports.c.user_id == g.user["id"])).first()
+        if owned is None:
+            return jsonify(error="Import not found."), 404
+        deleted = conn.execute(delete(dbmod.readings).where(
+            dbmod.readings.c.import_id == import_id,
+            dbmod.readings.c.user_id == g.user["id"])).rowcount
+        conn.execute(delete(dbmod.imports).where(
+            dbmod.imports.c.id == import_id,
+            dbmod.imports.c.user_id == g.user["id"]))
+    return jsonify(ok=True, import_id=import_id,
+                   readings_deleted=deleted or 0)
+
+
+@bp.route("/api/my-data", methods=["DELETE"])
+@login_required_api
+def api_delete_all_data():
+    payload = request.get_json(silent=True) or {}
+    if payload.get("confirm") != "DELETE":
+        return jsonify(
+            error="Please confirm deletion of all your imported data."
+        ), 400
+    with _engine().begin() as conn:
+        readings_deleted = conn.execute(delete(dbmod.readings).where(
+            dbmod.readings.c.user_id == g.user["id"])).rowcount
+        imports_deleted = conn.execute(delete(dbmod.imports).where(
+            dbmod.imports.c.user_id == g.user["id"])).rowcount
+        conn.execute(delete(dbmod.pending_imports).where(
+            dbmod.pending_imports.c.user_id == g.user["id"]))
+    return jsonify(ok=True, imports_deleted=imports_deleted or 0,
+                   readings_deleted=readings_deleted or 0)
+
+
+def _download_response(rows, fmt, base_name, title):
+    try:
+        data, ext, ctype = export_rows(rows, fmt, title=title)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        current_app.logger.exception("Export failed")
+        return jsonify(error="Download could not be generated. "
+                             "Try another format."), 500
+    response = Response(data, content_type=ctype)
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="{safe_filename(base_name, ext)}"')
+    return response
+
+
+def _reading_export_rows(conn, user_id, import_id=None):
+    query = (select(dbmod.readings)
+             .where(dbmod.readings.c.user_id == user_id)
+             .order_by(dbmod.readings.c.timestamp, dbmod.readings.c.id))
+    if import_id is not None:
+        query = query.where(dbmod.readings.c.import_id == import_id)
+    out = []
+    for row in conn.execute(query).mappings().all():
+        item = {"timestamp": row["timestamp"]}
+        for field in dbmod.NUMERIC_READING_FIELDS:
+            item[field] = row[field]
+        try:
+            extra = json.loads(row["extra_json"] or "{}")
+        except (ValueError, TypeError):
+            extra = {}
+        for key, value in extra.items():
+            item.setdefault(key, value)
+        out.append(item)
+    return out
+
+
+@bp.route("/api/imports/<pending_id>/download")
+@login_required_api
+def api_download_preview(pending_id: str):
+    fmt = normalise_format(request.args.get("format", "csv"))
+    if fmt is None:
+        return jsonify(error="Unsupported download format."), 400
+    with _engine().connect() as conn:
+        pending = conn.execute(
+            select(dbmod.pending_imports).where(
+                dbmod.pending_imports.c.id == pending_id,
+                dbmod.pending_imports.c.user_id == g.user["id"])
+        ).mappings().first()
+    if pending is None:
+        return jsonify(error="Import preview not found or expired."), 404
+    rows = json.loads(pending["rows_json"])
+    return _download_response(
+        rows, fmt, pending["filename"],
+        f"Extracted data from {pending['filename']} "
+        "(unverified preview)")
+
+
+@bp.route("/api/imports/<int:import_id>/download")
+@login_required_api
+def api_download_import(import_id: int):
+    fmt = normalise_format(request.args.get("format", "csv"))
+    if fmt is None:
+        return jsonify(error="Unsupported download format."), 400
+    with _engine().connect() as conn:
+        owned = conn.execute(
+            select(dbmod.imports).where(
+                dbmod.imports.c.id == import_id,
+                dbmod.imports.c.user_id == g.user["id"])
+        ).mappings().first()
+        if owned is None:
+            return jsonify(error="Import not found."), 404
+        rows = _reading_export_rows(conn, g.user["id"], import_id)
+    return _download_response(
+        rows, fmt, owned["filename"],
+        f"Verified readings from {owned['filename']}")
+
+
+@bp.route("/api/my-data/download")
+@login_required_api
+def api_download_all():
+    fmt = normalise_format(request.args.get("format", "csv"))
+    if fmt is None:
+        return jsonify(error="Unsupported download format."), 400
+    with _engine().connect() as conn:
+        rows = _reading_export_rows(conn, g.user["id"])
+    return _download_response(rows, fmt, "solarpulse-my-data",
+                              "All my verified SolarPulse readings")
+
+
+@bp.route("/api/insights")
+@login_required_api
+def api_insights():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    result = build_insights(rows)
+    # Optional LLM rephrasing of aggregate stats only; built-in
+    # insights remain the fallback and the source of every number.
+    if rows and (_cfg("OPENAI_API_KEY") or _cfg("GEMINI_API_KEY")):
+        summary = summarise(rows)
+        text = maybe_llm_summary(
+            {"row_count": result["row_count"], "fields": summary["fields"],
+             "insights": [i["body"] for i in result["insights"]]},
+            openai_key=_cfg("OPENAI_API_KEY"),
+            gemini_key=_cfg("GEMINI_API_KEY"))
+        if text:
+            result["ai_summary"] = text
+            result["source"] = "built-in + AI summary"
+    result["note"] = ("Generated only from your verified imported "
+                      "data. Missing values are never invented.")
+    return jsonify(result)
+
+
+@bp.route("/api/help", methods=["POST"])
+@login_required_api
+def api_help():
+    payload = request.get_json(silent=True) or {}
+    question = str(payload.get("question", ""))[:500]
+    if not question.strip():
+        return jsonify(error="Please type a question."), 400
+    return jsonify(answer=answer_help(question))

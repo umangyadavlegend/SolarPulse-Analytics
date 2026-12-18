@@ -10,7 +10,7 @@ or machine learning.
 There is no fake login, no demo account and no sample-data button.
 Every user sees only their own imports, readings, analytics and history.
 
-![Tests](https://img.shields.io/badge/tests-33%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-42%20passing-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 
 ---
@@ -49,6 +49,24 @@ Every user sees only their own imports, readings, analytics and history.
 - Per-user **analytics** (summary stats, daily energy,
   irradiance↔power correlation, linear-regression power model) and
   **import history**, computed only from that user's verified data.
+- **Fast large imports**: preview renders the first 100 rows for
+  editing (confirming imports *all* rows from the server copy) and
+  readings are bulk-inserted in chunks — 5,000 rows confirm in well
+  under a second locally.
+- **Delete data**: remove a single import (with its readings) or
+  erase all imported data, with confirmation; ownership + CSRF
+  enforced.
+- **Download anywhere**: extracted preview, each import, or all
+  verified data as CSV, TSV, JSON, XML, Markdown, TXT, XLSX or PDF.
+- **AI Assistant / Smart Insights**: peak power, best/lowest plant or
+  location, trends, outliers and data-quality warnings computed only
+  from your verified readings, plus a help box for site questions.
+  Optionally set `OPENAI_API_KEY` or `GEMINI_API_KEY` for an AI
+  summary of aggregate statistics (never raw rows); it works fully
+  without a key.
+- **Expressive menu** (Home, Import, Analytics, AI Assistant,
+  History, FAQs, Profile with avatar), a public **/faq** page and a
+  **/profile** page (edit display name, change password).
 
 ## Architecture
 

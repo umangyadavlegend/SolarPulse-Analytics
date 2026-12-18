@@ -3,14 +3,16 @@
 {% block content %}
 <section class="dashboard-head">
   <h1>Dashboard</h1>
-  <p class="muted">Signed in as {{ user.name }} ({{ user.email }})</p>
+  <p class="muted">Signed in as {{ user.name }} ({{ user.email }}) &middot;
+  <a href="{{ url_for('main.profile') }}">View profile</a></p>
 </section>
 
-<section class="card">
-  <h2>Import solar data</h2>
+<section class="card" id="import">
+  <h2>&#11014;&#65039; Import solar data</h2>
   <p>Supported: CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF,
   DOCX, JPG, JPEG, PNG, WEBP. Extracted data is shown for your review first;
-  nothing is imported until you confirm it.</p>
+  nothing is imported until you confirm it. For large files the preview shows
+  the first 100 rows for editing, but confirming imports <strong>all</strong> rows.</p>
   <div id="drop-zone" class="drop-zone" tabindex="0">
     <p>Drag and drop a file here, or</p>
     <label class="button" for="file-input">Choose file</label>
@@ -24,7 +26,14 @@
     <div id="preview-warnings"></div>
     <div id="preview-validation"></div>
     <div class="table-wrap"><table id="preview-table"></table></div>
-    <pre id="preview-text" hidden></pre>
+    <details id="preview-text-wrap" hidden>
+      <summary>Extracted text (cleaned preview)</summary>
+      <pre id="preview-text"></pre>
+    </details>
+    <div class="download-row">
+      <span class="muted">Download extracted data:</span>
+      <span id="preview-downloads"></span>
+    </div>
     <label class="confirm-label">
       <input type="checkbox" id="confirm-checkbox">
       I have reviewed this extracted data and confirm it is correct to import.
@@ -33,19 +42,47 @@
   </div>
 </section>
 
-<section class="card">
-  <h2>Your analytics</h2>
+<section class="card" id="analytics">
+  <h2>&#128202; Your analytics</h2>
   <div id="analytics-empty" class="muted">No verified readings yet. Import a file above to see analytics from your own data.</div>
   <div id="analytics" hidden>
     <div id="analytics-kpis" class="kpis"></div>
     <div id="chart" aria-label="Power output chart"></div>
     <div id="analytics-details"></div>
+    <div class="download-row">
+      <span class="muted">Download all my verified data:</span>
+      <span id="all-downloads"></span>
+    </div>
   </div>
 </section>
 
-<section class="card">
-  <h2>Import history</h2>
+<section class="card" id="ai-assistant">
+  <h2>&#129302; AI Assistant &mdash; Smart Insights</h2>
+  <p class="muted">Generated only from your verified imported data.
+  Missing values are never invented.</p>
+  <div id="insights" class="muted">Loading insights&hellip;</div>
+  <div class="help-box">
+    <label for="help-question">Ask about using SolarPulse</label>
+    <div class="help-row">
+      <input type="text" id="help-question"
+             placeholder="e.g. How do I delete an import?">
+      <button id="help-button" class="button button-secondary" type="button">Ask</button>
+    </div>
+    <p id="help-answer" role="status"></p>
+  </div>
+</section>
+
+<section class="card" id="history">
+  <h2>&#128337; Import history</h2>
   <div id="history" class="muted">Loading&hellip;</div>
+  <div class="danger-zone">
+    <h3>Delete my data</h3>
+    <p class="muted">Erase every import and reading in your account.
+    This cannot be undone. Your account itself stays.</p>
+    <button id="delete-all-button" class="button button-danger" type="button">
+      Delete all my imported data</button>
+    <p id="delete-status" role="status"></p>
+  </div>
 </section>
 {% endblock %}
 {% block scripts %}

@@ -10,7 +10,8 @@ import os
 from datetime import datetime, timezone
 
 from sqlalchemy import (Boolean, Column, DateTime, Float, ForeignKey,
-                        Integer, MetaData, String, Table, Text, create_engine)
+                        Index, Integer, MetaData, String, Table, Text,
+                        create_engine, text)
 from sqlalchemy.engine import Engine
 
 metadata = MetaData()
@@ -105,6 +106,14 @@ readings = Table(
     Column("extra_json", Text, nullable=False, default="{}"),
 )
 
+# Composite indexes for the hot per-user queries (analytics, history,
+# delete, export). create_all builds them on fresh DBs; make_engine also
+# tries CREATE INDEX IF NOT EXISTS so existing production tables gain
+# them without a migration or startup failure.
+Index("ix_readings_user_import", readings.c.user_id, readings.c.import_id)
+Index("ix_readings_user_ts", readings.c.user_id, readings.c.timestamp)
+Index("ix_imports_user_created", imports.c.user_id, imports.c.created_at)
+
 NUMERIC_READING_FIELDS = [
     "irradiance_w_m2", "temperature_c", "humidity_pct", "wind_speed_ms",
     "voltage_v", "current_a", "power_w", "energy_kwh",
@@ -138,4 +147,20 @@ def make_engine(database_url: str) -> Engine:
             os.makedirs(directory, exist_ok=True)
     engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True)
     metadata.create_all(engine)
+    # Existing production DBs: create_all does not add indexes to tables
+    # that already exist, so add them idempotently. Any failure (e.g.
+    # restricted DB user) must never break startup.
+    for ddl in (
+        "CREATE INDEX IF NOT EXISTS ix_readings_user_import "
+        "ON readings (user_id, import_id)",
+        "CREATE INDEX IF NOT EXISTS ix_readings_user_ts "
+        "ON readings (user_id, timestamp)",
+        "CREATE INDEX IF NOT EXISTS ix_imports_user_created "
+        "ON imports (user_id, created_at)",
+    ):
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
+        except Exception:
+            pass
     return engine

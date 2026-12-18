@@ -1,5 +1,9 @@
 # ☀️ SolarPulse Analytics
 
+### 🌐 Live website: [solarpulse-analytics.onrender.com](https://solarpulse-analytics.onrender.com)
+
+[![Live Website](https://img.shields.io/badge/🌐_Live_Website-solarpulse--analytics.onrender.com-orange?style=for-the-badge)](https://solarpulse-analytics.onrender.com)
+
 A clean, full-fledged web application for solar data: **real accounts**
 (register, email OTP verification, login, forgot/reset password) and a
 **Universal Multimodal Data Import System** — structured datasets,

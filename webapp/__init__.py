@@ -20,7 +20,7 @@ if _SRC not in sys.path:
 
 from .config import load_config          # noqa: E402
 from .db import make_engine              # noqa: E402
-from .mailer import DevLogMailer, SmtpMailer  # noqa: E402
+from .mailer import BrevoApiMailer, DevLogMailer, SmtpMailer  # noqa: E402
 from .routes import CSRF_COOKIE, bp, check_csrf, csrf_token, load_current_user  # noqa: E402
 
 logger = logging.getLogger("solarpulse.webapp")
@@ -44,6 +44,11 @@ def create_app(overrides: dict | None = None, mailer=None) -> Flask:
             "SOLARPULSE_DEV_OTP_LOG=1: OTP codes will be logged to the "
             "server console (local development only).")
         app.extensions["mailer"] = DevLogMailer()
+    elif config["BREVO_API_KEY"]:
+        app.extensions["mailer"] = BrevoApiMailer(
+            api_key=config["BREVO_API_KEY"],
+            sender=config["EMAIL_FROM"] or config["SMTP_FROM"],
+            sender_name=config["EMAIL_FROM_NAME"])
     else:
         app.extensions["mailer"] = SmtpMailer(
             host=config["SMTP_HOST"], port=config["SMTP_PORT"],

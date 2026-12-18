@@ -54,6 +54,12 @@ def load_config(overrides: dict | None = None) -> dict:
         "SMTP_PASSWORD": os.environ.get("SMTP_PASSWORD", ""),
         "SMTP_FROM": os.environ.get("SMTP_FROM", ""),
         "SMTP_TLS": _bool("SMTP_TLS", True),
+        # HTTPS email API (required where SMTP ports are blocked,
+        # e.g. Render free web services). Preferred when set.
+        "BREVO_API_KEY": os.environ.get("BREVO_API_KEY", ""),
+        "EMAIL_FROM": os.environ.get("EMAIL_FROM", ""),
+        "EMAIL_FROM_NAME": os.environ.get(
+            "EMAIL_FROM_NAME", "SolarPulse Analytics"),
         # Local development only; never enable in production.
         "DEV_OTP_LOG": _bool("SOLARPULSE_DEV_OTP_LOG", False),
         "COOKIE_SECURE": _bool("COOKIE_SECURE", False),

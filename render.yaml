@@ -31,3 +31,9 @@ services:
         sync: false
       - key: SMTP_TLS
         value: "true"
+      # Render free web services block outbound SMTP ports
+      # (25/465/587), so OTP email must use Brevo's HTTPS API:
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false

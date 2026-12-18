@@ -285,5 +285,54 @@ class WebAppTestCase(unittest.TestCase):
             second.get("/api/history").get_json()["imports"], [])
 
 
+class BrevoMailerTestCase(unittest.TestCase):
+    """Brevo HTTPS API mailer (Render free tier blocks SMTP ports)."""
+
+    def test_brevo_send_otp_payload_and_headers(self):
+        import json as _json
+        from unittest import mock
+        from webapp.mailer import BrevoApiMailer
+
+        captured = {}
+
+        class FakeResponse:
+            status = 201
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["headers"] = dict(request.header_items())
+            captured["payload"] = _json.loads(
+                request.data.decode("utf-8"))
+            return FakeResponse()
+
+        mailer = BrevoApiMailer(
+            api_key="xkeysib-test", sender="sender@example.com")
+        with mock.patch(
+                "webapp.mailer.urllib.request.urlopen", fake_urlopen):
+            mailer.send_otp("user@example.com", "123456", "register")
+        self.assertEqual(
+            captured["url"], "https://api.brevo.com/v3/smtp/email")
+        headers = {k.lower(): v for k, v in captured["headers"].items()}
+        self.assertEqual(headers["api-key"], "xkeysib-test")
+        self.assertEqual(
+            captured["payload"]["sender"]["email"],
+            "sender@example.com")
+        self.assertEqual(
+            captured["payload"]["to"][0]["email"], "user@example.com")
+        self.assertIn("123456", captured["payload"]["textContent"])
+
+    def test_brevo_unconfigured_raises(self):
+        from webapp.mailer import BrevoApiMailer, EmailNotConfigured
+        mailer = BrevoApiMailer(api_key="", sender="")
+        with self.assertRaises(EmailNotConfigured):
+            mailer.send_otp("user@example.com", "123456", "register")
+
+
 if __name__ == "__main__":
     unittest.main()

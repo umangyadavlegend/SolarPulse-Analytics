@@ -7,9 +7,12 @@ returned in any HTTP response.
 """
 from __future__ import annotations
 
+import json
 import logging
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 
 logger = logging.getLogger("solarpulse.mailer")
@@ -72,6 +75,80 @@ class SmtpMailer:
                     server.send_message(message)
         except (OSError, smtplib.SMTPException) as exc:
             logger.exception("SMTP send failed")
+            raise EmailSendFailed(
+                "The verification email could not be sent. "
+                "Please try again later.") from exc
+
+
+class BrevoApiMailer:
+    """Sends OTP emails via Brevo's HTTPS API (port 443).
+
+    Required on hosts that block outbound SMTP ports (e.g. Render's
+    free web services block 25/465/587). Needs a Brevo account with a
+    verified sender and a v3 API key (``xkeysib-...``), supplied via
+    the BREVO_API_KEY environment variable. The sender address must
+    be verified in Brevo (Senders, Domains & Dedicated IPs).
+    """
+
+    API_URL = "https://api.brevo.com/v3/smtp/email"
+
+    def __init__(self, api_key: str, sender: str,
+                 sender_name: str = "SolarPulse Analytics",
+                 timeout: float = 20.0):
+        self.api_key = api_key
+        self.sender = sender
+        self.sender_name = sender_name or "SolarPulse Analytics"
+        self.timeout = timeout
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key and self.sender)
+
+    def send_otp(self, to_email: str, code: str, purpose: str) -> None:
+        if not self.configured:
+            raise EmailNotConfigured(
+                "Email service is not configured on this server.")
+        subject, intro = _otp_text(purpose)
+        payload = json.dumps({
+            "sender": {"email": self.sender, "name": self.sender_name},
+            "to": [{"email": to_email}],
+            "subject": subject,
+            "textContent": (
+                f"{intro}\n\nYour one-time code is: {code}\n\n"
+                "It expires in 10 minutes. If you did not request "
+                "this, you can ignore this email.\n\n"
+                "— SolarPulse Analytics"),
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            self.API_URL, data=payload, method="POST",
+            headers={
+                "api-key": self.api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            })
+        try:
+            with urllib.request.urlopen(
+                    request, timeout=self.timeout) as response:
+                if response.status not in (200, 201):
+                    raise EmailSendFailed(
+                        "The verification email could not be sent. "
+                        "Please try again later.")
+        except EmailSendFailed:
+            raise
+        except urllib.error.HTTPError as exc:
+            # Log status + Brevo error code, never the API key or OTP.
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", "replace")[:300]
+            except Exception:  # noqa: BLE001 - logging only
+                pass
+            logger.error(
+                "Brevo API send failed: HTTP %s %s", exc.code, detail)
+            raise EmailSendFailed(
+                "The verification email could not be sent. "
+                "Please try again later.") from exc
+        except (OSError, urllib.error.URLError) as exc:
+            logger.exception("Brevo API send failed")
             raise EmailSendFailed(
                 "The verification email could not be sent. "
                 "Please try again later.") from exc

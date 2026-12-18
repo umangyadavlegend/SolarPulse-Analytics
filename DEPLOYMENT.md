@@ -36,7 +36,23 @@ Copy its connection string; you will set it as `DATABASE_URL`
 normalises the driver automatically). Do **not** rely on SQLite on a
 free host — its disk is ephemeral and accounts would be wiped.
 
-## Step 3 — Set up SMTP for OTP emails
+## Step 3 — Set up OTP email (Brevo HTTPS API on Render free tier)
+
+> **Render free web services block outbound SMTP ports 25, 465 and
+> 587**, so Gmail SMTP cannot send OTPs from a free Render service.
+> Use Brevo's HTTPS API instead (free plan, 300 emails/day):
+>
+> 1. Sign up at brevo.com (free, no card).
+> 2. **Settings → Senders, Domains & Dedicated IPs → Senders** →
+>    add your email address and click the verification link Brevo
+>    sends you.
+> 3. **Settings → SMTP & API → API Keys** → generate a v3 API key
+>    (`xkeysib-...`). Copy it once; never commit it.
+> 4. On Render set `BREVO_API_KEY` to that key and `EMAIL_FROM` to
+>    your verified sender email. The app prefers Brevo whenever
+>    `BREVO_API_KEY` is set.
+>
+> SMTP (below) still works on paid Render instances and locally.
 
 Registration and password reset send real codes by email, so the host
 needs working SMTP credentials **that you provide**:

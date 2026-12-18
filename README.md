@@ -10,7 +10,7 @@ or machine learning.
 There is no fake login, no demo account and no sample-data button.
 Every user sees only their own imports, readings, analytics and history.
 
-![Tests](https://img.shields.io/badge/tests-45%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-56%20passing-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 
 ---
@@ -82,9 +82,32 @@ Every user sees only their own imports, readings, analytics and history.
   key and is labelled as such; optionally set `OPENAI_API_KEY` or
   `GEMINI_API_KEY` for an AI summary of aggregate statistics (never
   raw rows), with safe fallback.
-- **Expressive menu** (Home, Import, Analytics, AI Assistant,
-  History, FAQs, Profile with avatar), a public **/faq** page and a
-  **/profile** page (edit display name, change password).
+- **Expressive menu** (Home, Import, Analytics, Alerts, Prediction,
+  AI Assistant, History, FAQs, Profile with avatar), a public
+  **/faq** page and a **/profile** page (edit display name, change
+  password). Premium light/dark themes with a persistent toggle.
+- **Charts**: hand-rolled theme-aware SVG (no CDN) — energy over
+  time, plant/location comparison, irradiance-vs-output scatter
+  with trend line, and panel efficiency; each with axis labels,
+  units, tooltips and a data table. Series are aggregated/capped
+  so 20k rows stay fast (`GET /api/charts`).
+- **ML prediction**: pure-Python ridge regression (standardised
+  OLS, no numpy/scikit-learn needed) trained only on verified
+  rows — energy/power from irradiance, temperature, humidity and
+  wind. Needs ≥20 usable rows, reports held-out R²/MAE/RMSE, and
+  offers a clearly-labelled recent-conditions scenario (not a
+  weather forecast). `GET /api/predict/model`, `POST /api/predict`.
+- **Alerts**: rule-based checks on verified data — underperforming
+  plants (>30% below fleet average), low/dropping efficiency,
+  >3σ outliers, missing-data gaps, plants missing on the latest
+  date, duplicates — with severity, real numbers, a nav count
+  badge, and per-user dismiss/restore persisted in the DB.
+  In-app only; no alert emails. `GET /api/alerts`,
+  `POST /api/alerts/dismiss`, `POST /api/alerts/restore-all`.
+- **Reports**: one-click professional report as **PDF** (KPIs,
+  daily bar chart, comparison, insights, alerts), **Excel**
+  (Summary/Daily/Plants/Alerts/Readings sheets) or **CSV summary**
+  via `GET /api/report?format=pdf|xlsx|csv`.
 
 ## Architecture
 

@@ -21,9 +21,13 @@ from solarpulse.pipeline import process_bytes, verify_and_standardise
 from solarpulse.standardization import CANONICAL_SCHEMA
 
 from . import db as dbmod
+from .alerts import build_alerts
+from .charts import build_charts
 from .exporter import clean_extracted_text, export_rows, normalise_format
 from .exporter import safe_filename
 from .insights import answer_question, build_insights, maybe_llm_summary
+from .prediction import predict_with_model, public_model, train_model
+from .reports import build_report
 from .mailer import EmailNotConfigured, EmailSendFailed
 from .security import (hash_otp, hash_password, hash_token, new_otp_code,
                        new_session_token, password_problem, valid_email,
@@ -873,6 +877,8 @@ def api_delete_all_data():
             dbmod.imports.c.user_id == g.user["id"])).rowcount
         conn.execute(delete(dbmod.pending_imports).where(
             dbmod.pending_imports.c.user_id == g.user["id"]))
+        conn.execute(delete(dbmod.alert_dismissals).where(
+            dbmod.alert_dismissals.c.user_id == g.user["id"]))
     return jsonify(ok=True, imports_deleted=imports_deleted or 0,
                    readings_deleted=readings_deleted or 0)
 
@@ -1005,8 +1011,139 @@ def api_help():
         return jsonify(error="Please type a question."), 400
     with _engine().connect() as conn:
         rows = _user_readings(conn, g.user["id"], include_extra=True)
-    result = answer_question(question, rows)
+        dismissed = _dismissed_alert_keys(conn, g.user["id"])
+    active_alerts = [a for a in build_alerts(rows)
+                     if a["key"] not in dismissed]
+    result = answer_question(question, rows, model=train_model(rows),
+                             alerts=active_alerts)
     result["assistant"] = "Built-in AI assistant"
     result["note"] = ("Answers use only your verified imported data; "
                       "missing values are never invented.")
     return jsonify(result)
+
+
+# ----------------------------------------------------------------------
+# Charts, ML prediction, alerts, reports
+# ----------------------------------------------------------------------
+@bp.route("/api/charts")
+@login_required_api
+def api_charts():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    return jsonify(build_charts(rows))
+
+
+@bp.route("/api/predict/model")
+@login_required_api
+def api_predict_model():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    return jsonify(public_model(train_model(rows)))
+
+
+@bp.route("/api/predict", methods=["POST"])
+@login_required_api
+def api_predict():
+    if _rate_limited(f"predict:{g.user['id']}", 120, 600):
+        return jsonify(error="Too many predictions. Please wait a "
+                             "minute and try again."), 429
+    payload = request.get_json(silent=True) or {}
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    model = train_model(rows)
+    if not model.get("ok"):
+        return jsonify(error=model["message"], model=public_model(model)), 422
+    try:
+        result = predict_with_model(model, payload)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    result["ok"] = True
+    return jsonify(result)
+
+
+def _dismissed_alert_keys(conn, user_id: int) -> set:
+    return {row[0] for row in conn.execute(
+        select(dbmod.alert_dismissals.c.alert_key).where(
+            dbmod.alert_dismissals.c.user_id == user_id))}
+
+
+@bp.route("/api/alerts")
+@login_required_api
+def api_alerts():
+    include_dismissed = request.args.get("include_dismissed") in (
+        "1", "true", "yes")
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+        dismissed = _dismissed_alert_keys(conn, g.user["id"])
+    alerts = build_alerts(rows)
+    for alert in alerts:
+        alert["dismissed"] = alert["key"] in dismissed
+    active = [a for a in alerts if not a["dismissed"]]
+    counts = {"active": len(active),
+              "dismissed": len(alerts) - len(active),
+              "total": len(alerts),
+              "critical": sum(1 for a in active
+                              if a["severity"] == "critical"),
+              "warning": sum(1 for a in active
+                             if a["severity"] == "warning"),
+              "info": sum(1 for a in active
+                          if a["severity"] == "info")}
+    return jsonify(
+        alerts=alerts if include_dismissed else active,
+        counts=counts, row_count=len(rows),
+        note="Alerts are computed only from your verified imported "
+             "readings. Dismissed alerts stay hidden for your "
+             "account until restored.")
+
+
+@bp.route("/api/alerts/dismiss", methods=["POST"])
+@login_required_api
+def api_dismiss_alert():
+    payload = request.get_json(silent=True) or {}
+    key = str(payload.get("key", "")).strip()
+    if not key:
+        return jsonify(error="Please specify which alert to dismiss."), 400
+    with _engine().begin() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+        # Only real, currently-computed alerts for THIS user can be
+        # dismissed — a made-up or other user's key is a 404.
+        if key not in {a["key"] for a in build_alerts(rows)}:
+            return jsonify(error="Alert not found."), 404
+        if key not in _dismissed_alert_keys(conn, g.user["id"]):
+            conn.execute(insert(dbmod.alert_dismissals).values(
+                user_id=g.user["id"], alert_key=key,
+                dismissed_at=dbmod.utcnow()))
+    return jsonify(ok=True, dismissed=key)
+
+
+@bp.route("/api/alerts/restore-all", methods=["POST"])
+@login_required_api
+def api_restore_alerts():
+    with _engine().begin() as conn:
+        restored = conn.execute(delete(dbmod.alert_dismissals).where(
+            dbmod.alert_dismissals.c.user_id == g.user["id"])).rowcount
+    return jsonify(ok=True, restored=restored or 0)
+
+
+@bp.route("/api/report")
+@login_required_api
+def api_report():
+    fmt = (request.args.get("format", "pdf") or "pdf").strip().lower()
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+        dismissed = _dismissed_alert_keys(conn, g.user["id"])
+    active_alerts = [a for a in build_alerts(rows)
+                     if a["key"] not in dismissed]
+    try:
+        data, ext, ctype = build_report(
+            rows, g.user, active_alerts, fmt, model=train_model(rows))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        current_app.logger.exception("Report generation failed")
+        return jsonify(error="Report could not be generated. "
+                             "Try another format."), 500
+    response = Response(data, content_type=ctype)
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="solarpulse-report.{ext}"')
+    return response

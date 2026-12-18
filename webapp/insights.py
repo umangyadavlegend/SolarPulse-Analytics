@@ -211,11 +211,11 @@ SUGGESTED_QUESTIONS = [
     "Summarize my data",
     "How much energy have I generated?",
     "Which plant is best?",
-    "Which location is best?",
+    "Any alerts for my data?",
+    "Predict my energy generation",
     "Any anomalies in my data?",
     "What is irradiance?",
-    "How do I download my data?",
-    "How do I delete an import?",
+    "How do I download a report?",
 ]
 
 _DOMAIN_TOPICS = [
@@ -280,6 +280,16 @@ _SITE_TOPICS = [
      "that import and its readings. 'Delete all my imported data' "
      "erases every import and reading in your account (type DELETE "
      "to confirm). Deletion cannot be undone."),
+    (("report",),
+     "In Analytics, 'Download report' creates a professional "
+     "report from your verified data as PDF, Excel (Summary, "
+     "Daily, Plants, Alerts and Readings sheets) or CSV summary — "
+     "KPIs, best/lowest plant, insights and alerts included."),
+    (("chart", "graph", "plot"),
+     "Analytics shows charts from your verified data: energy over "
+     "time, plant/location comparison, irradiance vs output "
+     "scatter with a trend line, and panel efficiency. Each chart "
+     "has a data table underneath for exact values."),
     (("download", "export", "save as"),
      "The extraction preview, each import in Import history, and "
      "'Download all my verified data' in Analytics offer CSV, TSV, "
@@ -525,18 +535,76 @@ def _data_answer(question: str, rows: list[dict]) -> str | None:
     return None
 
 
-def answer_question(question: str, rows: list[dict] | None = None) -> dict:
+def answer_question(question: str, rows: list[dict] | None = None,
+                    model: dict | None = None,
+                    alerts: list[dict] | None = None) -> dict:
     """Answer a help/data/domain question. Honest about its source:
     built-in engine over the user's verified rows unless an LLM key
-    is configured by the caller (see routes)."""
+    is configured by the caller (see routes). ``model``/``alerts``
+    are precomputed by the caller from the same verified rows."""
     q = (question or "").strip()
     lowered = q.lower()
     rows = rows or []
+    if any(w in lowered for w in ("alert", "warning for my",
+                                  "problems with my plant",
+                                  "underperform")):
+        if alerts is None:
+            answer = ("Open the Alerts section on your dashboard — "
+                      "it checks your verified data for "
+                      "underperforming plants, efficiency problems, "
+                      "outliers, missing days and duplicates.")
+        elif not rows:
+            answer = ("No alerts yet because no verified data is "
+                      "imported. Import solar data and the Alerts "
+                      "section will check it automatically.")
+        else:
+            from .alerts import summarise_alerts
+            answer = summarise_alerts(alerts)
+        return {"answer": answer, "source": "built-in",
+                "suggestions": SUGGESTED_QUESTIONS}
+    if any(w in lowered for w in ("predict", "forecast", "tomorrow",
+                                  "next day", "machine learning",
+                                  " ml ", "model accuracy")):
+        if model is None or not model.get("ok"):
+            answer = (model or {}).get(
+                "message",
+                "Use the Prediction section on your dashboard: it "
+                "trains a regression on your verified readings and "
+                "estimates output for conditions you enter.")
+            if model is not None and not model.get("ok"):
+                answer = ("I can't predict yet. " + answer)
+        else:
+            features = ", ".join(f["label"].lower()
+                                 for f in model["features"])
+            answer = (
+                f"Your prediction model estimates "
+                f"{model['target_label'].lower()} ({model['unit']}) "
+                f"from {features}, trained on "
+                f"{model['rows_used']} verified rows. Held-out "
+                f"accuracy: R² {model['test']['r2']}, average error "
+                f"{model['test']['mae']} {model['unit']}. "
+                f"Formula: {model['formula']}.")
+            scenario = model.get("scenario")
+            if scenario:
+                answer += (
+                    f" {scenario['label']}: "
+                    f"{scenario['prediction']} {scenario['unit']}. "
+                    f"{scenario['basis']} Enter your own expected "
+                    "conditions in the Prediction section for a "
+                    "custom estimate.")
+        return {"answer": answer, "source": "built-in",
+                "suggestions": SUGGESTED_QUESTIONS}
     # Domain definitions first when clearly definitional.
     if lowered.startswith(("what is", "what's", "define", "meaning",
                            "explain", "why")):
         for keywords, answer in _DOMAIN_TOPICS:
             if any(k in lowered for k in keywords):
+                return {"answer": answer, "source": "built-in",
+                        "suggestions": SUGGESTED_QUESTIONS}
+    if "report" in lowered and "my data" not in lowered \
+            and "summar" not in lowered:
+        for keywords, answer in _SITE_TOPICS:
+            if "report" in keywords:
                 return {"answer": answer, "source": "built-in",
                         "suggestions": SUGGESTED_QUESTIONS}
     data_answer = _data_answer(q, rows)

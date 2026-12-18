@@ -106,6 +106,20 @@ readings = Table(
     Column("extra_json", Text, nullable=False, default="{}"),
 )
 
+alert_dismissals = Table(
+    "alert_dismissals", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"),
+           nullable=False, index=True),
+    # Stable alert key (rule + subject) from webapp.alerts.
+    Column("alert_key", String(160), nullable=False),
+    Column("dismissed_at", DateTime(timezone=True), nullable=False),
+)
+# New table only: metadata.create_all creates it on existing
+# production DBs too, so no migration is needed.
+Index("ix_alert_dismissals_user_key", alert_dismissals.c.user_id,
+      alert_dismissals.c.alert_key, unique=True)
+
 # Composite indexes for the hot per-user queries (analytics, history,
 # delete, export). create_all builds them on fresh DBs; make_engine also
 # tries CREATE INDEX IF NOT EXISTS so existing production tables gain

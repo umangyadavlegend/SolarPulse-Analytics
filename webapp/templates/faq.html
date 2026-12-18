@@ -95,6 +95,33 @@
   </details>
 
   <details>
+    <summary>What charts and ML prediction are available?</summary>
+    <p>Analytics charts your verified data: energy over time,
+  plant/location comparison, irradiance vs output with a trend line,
+  and panel efficiency &mdash; each with a data table. The
+  <strong>ML Prediction</strong> section trains a regression on your
+  verified readings (irradiance, temperature, humidity, wind) and
+  estimates energy/power for conditions you enter, showing its
+  held-out R&sup2; and average error. It needs at least 20 usable
+  verified rows; with less data it says so instead of guessing.
+  The &ldquo;next-day scenario&rdquo; uses your recent average
+  conditions &mdash; it is not a weather forecast.</p>
+  </details>
+
+  <details>
+    <summary>What are Alerts and reports?</summary>
+    <p><strong>Alerts</strong> check your verified data for
+  underperforming plants, low/dropping efficiency, unusual
+  readings, missing days and duplicates, each with the real
+  numbers. Dismiss an alert to hide it for your account; restore
+  brings dismissed alerts back. Alerts are in-app only &mdash; no
+  alert emails are sent. <strong>Download report</strong> in
+  Analytics creates a professional PDF, Excel (Summary, Daily,
+  Plants, Alerts, Readings sheets) or CSV summary report from your
+  verified data.</p>
+  </details>
+
+  <details>
     <summary>I forgot my password. What now?</summary>
     <p>Use <a href="{{ url_for('main.forgot_password') }}">Forgot
   password</a> to reset it with an emailed OTP, or change it from

@@ -905,6 +905,261 @@ class WebAppTestCase(unittest.TestCase):
         self.assertIn("<summary>", faq)
 
 
+    # -- charts / ML / alerts / reports --------------------------------
+    def _ml_csv(self, rows=60):
+        lines = ["timestamp,Plant ID,Location,irradiance_w_m2,"
+                 "temperature_c,humidity_pct,wind_speed_ms,power_w,"
+                 "energy_kwh,panel_efficiency_pct"]
+        for i in range(rows):
+            irr = 200 + (i % 10) * 70
+            temp = 25 + (i % 5)
+            hum = 60 - (i % 7)
+            wind = 2 + (i % 4) * 0.5
+            energy = round(0.02 * irr - 0.05 * temp + 2, 4)
+            day = 1 + i // 10
+            lines.append(
+                f"2026-12-{day:02d} {6 + i % 10:02d}:00,SP{i % 5:03d},"
+                f"Bhopal,{irr},{temp},{hum},{wind},{energy * 100},"
+                f"{energy},19.0")
+        return ("\n".join(lines) + "\n").encode()
+
+    def _import_bytes(self, client, payload, filename="data.csv"):
+        preview = self.upload_csv(client, payload, filename)
+        response = self.confirm(client, preview["pending_id"])
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.get_json()["import_id"]
+
+    def test_charts_aggregation_and_empty_state(self):
+        self.login_user(self.client)
+        data = self.client.get("/api/charts").get_json()
+        self.assertEqual(data["row_count"], 0)
+        self.assertFalse(data["energy_over_time"]["available"])
+        self.assertIn("message", data["energy_over_time"])
+        self.assertEqual(
+            self.app.test_client().get("/api/charts").status_code, 401)
+        self._import_bytes(self.client, self._ml_csv())
+        data = self.client.get("/api/charts").get_json()
+        self.assertEqual(data["row_count"], 60)
+        energy = data["energy_over_time"]
+        self.assertTrue(energy["available"])
+        self.assertEqual(len(energy["points"]), 6)
+        self.assertEqual(energy["unit"], "kWh")
+        self.assertGreater(energy["total"], 0)
+        groups = data["group_comparison"]
+        self.assertTrue(groups["available"])
+        self.assertEqual(groups["kind"], "plant")
+        self.assertEqual(len(groups["bars"]), 5)
+        scatter = data["scatter"]
+        self.assertTrue(scatter["available"])
+        self.assertEqual(scatter["points_total"], 60)
+        self.assertGreater(scatter["trend"]["correlation"], 0.9)
+        eff = data["efficiency"]
+        self.assertTrue(eff["available"])
+        self.assertEqual(eff["mode"], "time")
+
+    def test_ml_prediction_model_and_endpoint(self):
+        self.login_user(self.client)
+        token = self.csrf_cookie(self.client)
+        model = self.client.get("/api/predict/model").get_json()
+        self.assertFalse(model["ok"])
+        self.assertIn("20", model["message"])
+        r = self.client.post(
+            "/api/predict", json={"irradiance_w_m2": 800},
+            headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 422)
+        self._import_bytes(self.client, self._ml_csv())
+        model = self.client.get("/api/predict/model").get_json()
+        self.assertTrue(model["ok"], model)
+        self.assertEqual(model["target"], "energy_kwh")
+        self.assertEqual(model["rows_used"], 60)
+        self.assertGreater(model["test"]["r2"], 0.9)
+        self.assertLess(model["test"]["mae"], 0.5)
+        self.assertIn("irradiance_w_m2", model["feature_fields"])
+        self.assertIsNotNone(model["scenario"])
+        self.assertIn("not a weather forecast",
+                      model["scenario"]["label"])
+        # Known relationship: 0.02*800 - 0.05*30 + 2 = 16.5 kWh.
+        r = self.client.post(
+            "/api/predict",
+            json={"irradiance_w_m2": 800, "temperature_c": 30,
+                  "humidity_pct": 50, "wind_speed_ms": 3},
+            headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 200, r.data)
+        result = r.get_json()
+        self.assertAlmostEqual(result["prediction"], 16.5, delta=1.0)
+        self.assertEqual(result["unit"], "kWh")
+        r = self.client.post(
+            "/api/predict",
+            json={"irradiance_w_m2": 99999, "temperature_c": 30,
+                  "humidity_pct": 50, "wind_speed_ms": 3},
+            headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post(
+            "/api/predict", json={"temperature_c": 30},
+            headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(
+            self.app.test_client().get(
+                "/api/predict/model").status_code, 401)
+        self.assertIn(self.client.post(
+            "/api/predict", json={"irradiance_w_m2": 1}).status_code,
+            (400, 401))
+
+    def test_alerts_generation_dismiss_and_ownership(self):
+        self.login_user(self.client)
+        token = self.csrf_cookie(self.client)
+        self.assertEqual(
+            self.app.test_client().get("/api/alerts").status_code, 401)
+        empty = self.client.get("/api/alerts").get_json()
+        self.assertEqual(empty["counts"]["active"], 0)
+        lines = ["timestamp,Plant ID,Location,irradiance_w_m2,"
+                 "temperature_c,humidity_pct,wind_speed_ms,power_w,"
+                 "energy_kwh,panel_efficiency_pct"]
+        for day in (1, 2, 6):
+            for hour in (9, 10, 11, 12):
+                lines.append(
+                    f"2026-12-{day:02d} {hour}:00,SP_GOOD,Bhopal,800,"
+                    f"30,50,3,1000,10.0,19.0")
+                lines.append(
+                    f"2026-12-{day:02d} {hour}:00,SP_BAD,Bhopal,800,"
+                    f"30,50,3,400,4.0,8.0")
+        lines.append("2026-12-06 12:00,SP_GOOD,Bhopal,800,30,50,3,"
+                     "1000,10.0,19.0")  # duplicate
+        self._import_bytes(
+            self.client, ("\n".join(lines) + "\n").encode())
+        data = self.client.get("/api/alerts").get_json()
+        keys = {a["key"] for a in data["alerts"]}
+        self.assertIn("underperforming-plant-sp-bad", keys)
+        self.assertIn("low-efficiency", keys)
+        self.assertIn("missing-data-gaps", keys)
+        self.assertIn("duplicate-readings", keys)
+        self.assertEqual(data["counts"]["active"], len(data["alerts"]))
+        bad = next(a for a in data["alerts"]
+                   if a["key"] == "underperforming-plant-sp-bad")
+        self.assertIn("SP_BAD", bad["detail"])
+        other = self.app.test_client()
+        self.login_user(other, email="other@example.com")
+        r = other.post(
+            "/api/alerts/dismiss",
+            json={"key": "underperforming-plant-sp-bad"},
+            headers={"X-CSRF-Token": self.csrf_cookie(other)})
+        self.assertEqual(r.status_code, 404)
+        r = self.client.post(
+            "/api/alerts/dismiss",
+            json={"key": "underperforming-plant-sp-bad"},
+            headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 200, r.data)
+        after = self.client.get("/api/alerts").get_json()
+        self.assertNotIn("underperforming-plant-sp-bad",
+                         {a["key"] for a in after["alerts"]})
+        self.assertEqual(after["counts"]["dismissed"], 1)
+        with_dismissed = self.client.get(
+            "/api/alerts?include_dismissed=1").get_json()
+        dismissed = [a for a in with_dismissed["alerts"]
+                     if a["dismissed"]]
+        self.assertEqual(len(dismissed), 1)
+        r = self.client.post("/api/alerts/restore-all",
+                             headers={"X-CSRF-Token": token})
+        self.assertEqual(r.get_json()["restored"], 1)
+        self.assertIn("underperforming-plant-sp-bad",
+                      {a["key"] for a in
+                       self.client.get("/api/alerts").get_json()
+                       ["alerts"]})
+
+    def test_reports_pdf_xlsx_csv_and_auth(self):
+        self.login_user(self.client)
+        self.assertEqual(
+            self.client.get("/api/report?format=pdf").status_code, 400)
+        self.assertEqual(
+            self.app.test_client().get(
+                "/api/report?format=pdf").status_code, 401)
+        self._import_bytes(self.client, self._ml_csv())
+        pdf = self.client.get("/api/report?format=pdf")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.data.startswith(b"%PDF"))
+        self.assertIn("solarpulse-report.pdf",
+                      pdf.headers["Content-Disposition"])
+        xlsx = self.client.get("/api/report?format=xlsx")
+        self.assertEqual(xlsx.status_code, 200)
+        self.assertTrue(xlsx.data.startswith(b"PK"))
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(xlsx.data))
+        self.assertEqual(wb.sheetnames,
+                         ["Summary", "Daily", "Plants", "Alerts",
+                          "Readings"])
+        summary_text = " ".join(
+            str(c.value) for row in wb["Summary"].iter_rows()
+            for c in row if c.value)
+        self.assertIn("Total recorded energy", summary_text)
+        self.assertGreater(wb["Readings"].max_row, 60)
+        csv_report = self.client.get("/api/report?format=csv")
+        self.assertEqual(csv_report.status_code, 200)
+        text = csv_report.get_data(as_text=True)
+        self.assertIn("SolarPulse Analytics report", text)
+        self.assertIn("Key figures", text)
+        self.assertIn("Alerts", text)
+        self.assertEqual(
+            self.client.get("/api/report?format=docx").status_code,
+            400)
+
+    def test_ai_answers_prediction_and_alerts(self):
+        self.login_user(self.client)
+        token = self.csrf_cookie(self.client)
+
+        def ask(question):
+            r = self.client.post(
+                "/api/help", json={"question": question},
+                headers={"X-CSRF-Token": token})
+            self.assertEqual(r.status_code, 200, r.data)
+            return r.get_json()["answer"]
+
+        self.assertIn("can't predict yet",
+                      ask("Predict my energy generation"))
+        self.assertIn("No alerts yet",
+                      ask("Any alerts for my data?"))
+        self._import_bytes(self.client, self._ml_csv())
+        answer = ask("Predict my energy generation")
+        self.assertIn("R²", answer)
+        self.assertIn("verified rows", answer)
+        self.assertIn("report", ask("How do I download a report?")
+                      .lower())
+
+    def test_dashboard_charts_alerts_prediction_controls(self):
+        self.login_user(self.client)
+        dashboard = self.client.get("/dashboard").get_data(as_text=True)
+        ids = re.findall(r'id="([^"]+)"', dashboard)
+        self.assertEqual(len(ids), len(set(ids)),
+                         [i for i in ids if ids.count(i) > 1])
+        for element_id in (
+                "chart", "chart-groups", "chart-scatter",
+                "chart-efficiency", "chart-energy-table",
+                "report-downloads", "alerts", "alerts-body",
+                "alerts-badge", "alerts-count",
+                "alerts-refresh-button", "alerts-restore-button",
+                "prediction", "prediction-model", "prediction-form",
+                "prediction-scenario", "predict-button",
+                "prediction-result", "predict-irradiance_w_m2",
+                "predict-temperature_c", "predict-humidity_pct",
+                "predict-wind_speed_ms"):
+            self.assertIn(f'id="{element_id}"', dashboard, element_id)
+        for href in ("/dashboard#alerts", "/dashboard#prediction"):
+            self.assertIn(f'href="{href}"', dashboard, href)
+        js = self.client.get("/static/app.js").get_data(as_text=True)
+        for token in ("loadCharts", "loadAlerts", "loadPrediction",
+                      "submitPrediction", "dismissAlert",
+                      "restoreAlerts", "reportButtons",
+                      "/api/charts", "/api/alerts", "/api/predict",
+                      "/api/report"):
+            self.assertIn(token, js, token)
+        css = self.client.get("/static/styles.css").get_data(as_text=True)
+        for token in (".chart-line", ".alert-critical",
+                      ".alerts-badge", "var(--accent)"):
+            self.assertIn(token, css, token)
+        faq = self.client.get("/faq").get_data(as_text=True)
+        self.assertIn("ML Prediction", faq)
+        self.assertIn("Alerts and reports", faq)
+
+
 class BrevoMailerTestCase(unittest.TestCase):
     """Brevo HTTPS API mailer (Render free tier blocks SMTP ports)."""
 

@@ -3,13 +3,14 @@
    Caches ONLY the app shell (static assets + offline page).
    API and authenticated page responses are NEVER cached, so no
    user data is stored on the device by this worker. */
-var CACHE = "solarpulse-shell-v1";
+var CACHE = "solarpulse-shell-v2";
 var SHELL = [
   "/offline",
   "/static/styles.css",
   "/static/theme.js",
   "/static/nav.js",
   "/static/pwa.js",
+  "/static/overview.js",
   "/static/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png"

@@ -10,7 +10,7 @@ or machine learning.
 There is no fake login, no demo account and no sample-data button.
 Every user sees only their own imports, readings, analytics and history.
 
-![Tests](https://img.shields.io/badge/tests-62%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-63%20passing-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 
 ---
@@ -34,7 +34,7 @@ Every user sees only their own imports, readings, analytics and history.
 - If SMTP is not configured, registration honestly returns
   **503 "email service not configured"** — it never fakes a send.
 
-### Universal data import (authenticated dashboard)
+### Universal data import (authenticated Import page)
 - **15 formats**: CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV,
   Markdown, PDF, DOCX, JPG, JPEG, PNG, WEBP (+ API JSON/CSV via CLI).
 - Content-based detection (magic bytes, not just extensions).
@@ -147,9 +147,41 @@ Every user sees only their own imports, readings, analytics and history.
   service worker caching only the static shell + offline page —
   never API/private data), install button with instructions
   fallback, theme-color and shortcuts.
-- The **Innovate ▾** menu and dashboard anchor chips reach all new
-  sections; the AI Assistant answers health/impact/recommendation/
+- The **Innovate ▾** menu reaches the innovative feature pages;
+  the AI Assistant answers health/impact/recommendation/
   leaderboard/simulator/map/photo/voice/install/forecast questions.
+
+### Multi-page website (premium design + dark mode)
+
+Every feature is its own server-rendered page with its own URL,
+page header, breadcrumb and active menu state — like a normal
+website, not one long dashboard. Dark/light mode toggle is in the
+header on every page and remembers your choice.
+
+| Page | URL |
+|---|---|
+| Home (public) | `/` |
+| Dashboard overview (summary + quick links) | `/dashboard` |
+| Import | `/import` |
+| Analytics | `/analytics` |
+| Alerts | `/alerts` |
+| ML Prediction | `/prediction` |
+| Weather Forecast | `/forecast` |
+| Solar Twin | `/twin` |
+| Carbon & Money | `/impact` |
+| Panel Health | `/panel-health` (`/health` stays the JSON health-check) |
+| Plant Map | `/map` |
+| Leaderboard | `/leaderboard` |
+| Recommendations | `/recommendations` |
+| Photo Analysis | `/photo` |
+| AI Assistant | `/assistant` |
+| Import History | `/history` |
+| FAQs (public) | `/faq` |
+| Profile | `/profile` |
+| Login / Register / Verify / Forgot / Reset | `/login`, `/register`, `/verify`, `/forgot-password`, `/reset-password` |
+
+Old `/dashboard#section` links redirect to the matching page.
+Each page loads only its own data; APIs are unchanged.
 
 ## Architecture
 
@@ -166,7 +198,8 @@ flowchart TD
 ```
 
 - **Backend + frontend**: one Flask service (`webapp/`) serving clean
-  server-rendered pages and a small vanilla-JS dashboard. No CDN.
+  server-rendered multi-page website (one page per feature) with
+  small vanilla-JS page scripts. No CDN.
 - **Database**: SQLAlchemy Core. SQLite by default locally;
   `DATABASE_URL` switches to PostgreSQL or MySQL in production.
 - **Email**: real SMTP from environment variables (see below).

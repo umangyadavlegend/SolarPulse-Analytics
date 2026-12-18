@@ -292,7 +292,7 @@ async function confirmImport() {
       });
     const importedRows = data.rows_imported;
     resetUploadUI("✅ Verified & imported " + importedRows +
-      " row(s) into your account. Analytics and history updated below.");
+      " row(s) into your account. See the Analytics and History pages.");
     setStep(4);
     await refreshDashboard();
   } catch (err) {
@@ -812,6 +812,7 @@ async function refreshDashboard() {
 }
 
 async function loadAnalytics() {
+  if (!document.getElementById("analytics-empty")) return;
   try {
     const data = await api("/api/analytics");
     const empty = document.getElementById("analytics-empty");
@@ -864,6 +865,7 @@ async function loadAnalytics() {
 
 async function loadHistory() {
   const box = document.getElementById("history-body");
+  if (!box) return;
   try {
     const data = await api("/api/history");
     if (!data.imports.length) {
@@ -920,12 +922,14 @@ async function deleteImport(item, button) {
   button.textContent = "Deleting...";
   try {
     const data = await api("/api/imports/" + item.id, { method: "DELETE" });
-    document.getElementById("delete-status").textContent =
+    const delStatus = document.getElementById("delete-status");
+    if (delStatus) delStatus.textContent =
       "✅ Deleted " + item.filename + " (" + data.readings_deleted +
       " reading(s) removed).";
     await refreshDashboard();
   } catch (err) {
-    document.getElementById("delete-status").textContent = "❌ " + err.message;
+    const delStatus2 = document.getElementById("delete-status");
+    if (delStatus2) delStatus2.textContent = "❌ " + err.message;
     button.disabled = false;
     button.textContent = "Delete";
   }

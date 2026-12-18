@@ -106,6 +106,7 @@ async function runSimulation() {
   }
 }
 function queueSimulation() {
+  if (!document.getElementById("twin")) return;
   document.getElementById("sim-panels-value").textContent =
     document.getElementById("sim-additional_panels_pct").value + "%";
   document.getElementById("sim-tilt-value").textContent =
@@ -213,9 +214,22 @@ function downloadAchievementCard() {
 /* ---------------- Panel health ---------------- */
 async function loadHealth() {
   const body = document.getElementById("health-body");
-  if (!body) return;
+  const plantListOnly = document.getElementById("photo-plant-list");
+  if (!body && !plantListOnly) return;
   try {
     const data = await api("/api/health-scores");
+    if (!body) {
+      /* Photo page: only populate the plant datalist. */
+      if (data.ok && plantListOnly) {
+        plantListOnly.textContent = "";
+        data.groups.forEach(function (g) {
+          const opt = document.createElement("option");
+          opt.value = g.name;
+          plantListOnly.appendChild(opt);
+        });
+      }
+      return;
+    }
     body.textContent = "";
     if (!data.ok) { body.appendChild(el("p", data.message)); return; }
     const grid = el("div", null, "health-grid");
@@ -651,62 +665,82 @@ window.refreshInnovate = function () {
 };
 
 document.addEventListener("DOMContentLoaded", function () {
-  if (!document.getElementById("twin")) return;
-  SIM_FIELDS.forEach(function (field) {
-    document.getElementById("sim-" + field)
+  /* Per-page wiring: each feature initialises only if its elements
+     are on this page, so separate pages load only their own data. */
+  if (document.getElementById("twin")) {
+    SIM_FIELDS.forEach(function (field) {
+      document.getElementById("sim-" + field)
+        .addEventListener("input", queueSimulation);
+    });
+    document.getElementById("sim-cleaning")
+      .addEventListener("change", queueSimulation);
+    document.getElementById("sim-manual_baseline_kwh")
       .addEventListener("input", queueSimulation);
-  });
-  document.getElementById("sim-cleaning")
-    .addEventListener("change", queueSimulation);
-  document.getElementById("sim-manual_baseline_kwh")
-    .addEventListener("input", queueSimulation);
-  queueSimulation();
+    queueSimulation();
+  }
 
   const settingsForm = document.getElementById("impact-settings");
-  settingsForm.addEventListener("submit", async function (event) {
-    event.preventDefault();
-    const status = document.getElementById("impact-status");
-    try {
-      await api("/api/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tariff_inr_per_kwh: Number(
-            document.getElementById("impact-tariff").value),
-          co2_kg_per_kwh: Number(
-            document.getElementById("impact-co2").value),
-        }),
-      });
-      status.textContent = "✅ Settings saved for your account.";
-      loadImpact();
-      runSimulation();
-      loadRecommendations();
-    } catch (err) {
-      status.textContent = "❌ " + err.message;
-    }
-  });
-  document.getElementById("impact-card-button")
-    .addEventListener("click", downloadAchievementCard);
-  document.getElementById("health-refresh-button")
-    .addEventListener("click", loadHealth);
-  document.getElementById("recommendations-refresh-button")
-    .addEventListener("click", loadRecommendations);
-  document.getElementById("forecast-form")
-    .addEventListener("submit", function (event) {
+  if (settingsForm) {
+    settingsForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const status = document.getElementById("impact-status");
+      try {
+        await api("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tariff_inr_per_kwh: Number(
+              document.getElementById("impact-tariff").value),
+            co2_kg_per_kwh: Number(
+              document.getElementById("impact-co2").value),
+          }),
+        });
+        status.textContent = "✅ Settings saved for your account.";
+        loadImpact();
+        runSimulation();
+        loadRecommendations();
+      } catch (err) {
+        status.textContent = "❌ " + err.message;
+      }
+    });
+    document.getElementById("impact-card-button")
+      .addEventListener("click", downloadAchievementCard);
+    loadImpact();
+  }
+
+  const healthRefresh = document.getElementById("health-refresh-button");
+  if (healthRefresh) {
+    healthRefresh.addEventListener("click", loadHealth);
+    loadHealth();
+  }
+  if (document.getElementById("map-body")) loadMap();
+  if (document.getElementById("leaderboard-body")) loadLeaderboard();
+
+  const recRefresh =
+    document.getElementById("recommendations-refresh-button");
+  if (recRefresh) {
+    recRefresh.addEventListener("click", loadRecommendations);
+    loadRecommendations();
+  }
+
+  const forecastForm = document.getElementById("forecast-form");
+  if (forecastForm) {
+    forecastForm.addEventListener("submit", function (event) {
       event.preventDefault();
       loadForecast(document.getElementById("forecast-city")
         .value.trim());
     });
-  document.getElementById("photo-form")
-    .addEventListener("submit", submitPhoto);
-  setupVoice();
+    loadForecast();
+  }
 
-  loadImpact();
-  loadHealth();
-  loadMap();
-  loadLeaderboard();
-  loadRecommendations();
-  loadForecast();
-  loadPhotoHistory();
+  const photoForm = document.getElementById("photo-form");
+  if (photoForm) {
+    photoForm.addEventListener("submit", submitPhoto);
+    loadPhotoHistory();
+    /* Populate the plant datalist from health groups. */
+    loadHealth();
+  }
+
+  setupVoice();
   innovateReady = true;
 });

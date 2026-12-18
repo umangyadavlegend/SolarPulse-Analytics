@@ -153,6 +153,23 @@ class WebAppTestCase(unittest.TestCase):
         return preview, response.get_json()["import_id"]
 
     # -- auth flow ----------------------------------------------------
+    FEATURE_PAGE_PATHS = (
+        "/dashboard", "/import", "/analytics", "/alerts", "/prediction",
+        "/forecast", "/twin", "/impact", "/panel-health", "/map",
+        "/leaderboard", "/recommendations", "/photo", "/assistant",
+        "/history",
+    )
+
+    def _all_pages_html(self, client):
+        """Concatenated HTML of dashboard + every feature page."""
+        parts = []
+        for path in self.FEATURE_PAGE_PATHS:
+            response = client.get(path)
+            self.assertEqual(response.status_code, 200, path)
+            parts.append(response.get_data(as_text=True))
+        return "\n".join(parts)
+
+
     def test_full_auth_flow(self):
         response = self.register(self.client)
         self.assertEqual(response.status_code, 302)
@@ -828,13 +845,11 @@ class WebAppTestCase(unittest.TestCase):
         self.assertNotIn('href="#"', home)
 
         self.login_user(self.client)
-        dashboard = self.client.get("/dashboard").get_data(as_text=True)
+        dashboard = self._all_pages_html(self.client)
         self.assertNotIn('href="#"', dashboard)
-        # No duplicate ids (duplicate analytics/history ids previously
-        # broke loadAnalytics/loadHistory and the delete zone).
-        ids = re.findall(r'id="([^"]+)"', dashboard)
-        self.assertEqual(len(ids), len(set(ids)),
-                         [i for i in ids if ids.count(i) > 1])
+        self.assertNotIn('href="/dashboard#', dashboard)
+        # Duplicate-id checks run per page in the multi-page test
+        # (shared header ids repeat across pages by design).
         for element_id in (
                 "file-input", "drop-zone", "analyse-button",
                 "remove-file-button", "clear-preview-button",
@@ -850,9 +865,8 @@ class WebAppTestCase(unittest.TestCase):
         self.assertRegex(dashboard,
                          r'id="confirm-button"[^>]*disabled')
         # Nav targets exist.
-        for href in ("/dashboard", "/dashboard#import",
-                     "/dashboard#analytics", "/dashboard#ai-assistant",
-                     "/dashboard#history", "/faq", "/profile"):
+        for href in ("/", "/dashboard", "/import", "/analytics",
+                     "/assistant", "/history", "/faq", "/profile"):
             self.assertIn(f'href="{href}"', dashboard, href)
         # JS handlers reference the same ids.
         js = self.client.get("/static/app.js").get_data(as_text=True)
@@ -1126,10 +1140,7 @@ class WebAppTestCase(unittest.TestCase):
 
     def test_dashboard_charts_alerts_prediction_controls(self):
         self.login_user(self.client)
-        dashboard = self.client.get("/dashboard").get_data(as_text=True)
-        ids = re.findall(r'id="([^"]+)"', dashboard)
-        self.assertEqual(len(ids), len(set(ids)),
-                         [i for i in ids if ids.count(i) > 1])
+        dashboard = self._all_pages_html(self.client)
         for element_id in (
                 "chart", "chart-groups", "chart-scatter",
                 "chart-efficiency", "chart-energy-table",
@@ -1142,7 +1153,7 @@ class WebAppTestCase(unittest.TestCase):
                 "predict-temperature_c", "predict-humidity_pct",
                 "predict-wind_speed_ms"):
             self.assertIn(f'id="{element_id}"', dashboard, element_id)
-        for href in ("/dashboard#alerts", "/dashboard#prediction"):
+        for href in ("/alerts", "/prediction"):
             self.assertIn(f'href="{href}"', dashboard, href)
         js = self.client.get("/static/app.js").get_data(as_text=True)
         for token in ("loadCharts", "loadAlerts", "loadPrediction",
@@ -1437,10 +1448,7 @@ class WebAppTestCase(unittest.TestCase):
         self.assertEqual(
             self.client.get("/icons/icon-999.png").status_code, 404)
 
-        dashboard = self.client.get("/dashboard").get_data(as_text=True)
-        ids = re.findall(r'id="([^"]+)"', dashboard)
-        self.assertEqual(len(ids), len(set(ids)),
-                         [i for i in ids if ids.count(i) > 1])
+        dashboard = self._all_pages_html(self.client)
         for element_id in (
                 "twin", "sim-additional_panels_pct", "sim-cleaning",
                 "twin-result", "impact", "impact-body",
@@ -1454,11 +1462,9 @@ class WebAppTestCase(unittest.TestCase):
                 "install-app-button"):
             self.assertIn(f'id="{element_id}"', dashboard, element_id)
         self.assertIn('rel="manifest"', dashboard)
-        for href in ("/dashboard#twin", "/dashboard#impact",
-                     "/dashboard#health", "/dashboard#plant-map",
-                     "/dashboard#leaderboard",
-                     "/dashboard#recommendations",
-                     "/dashboard#forecast", "/dashboard#photo"):
+        for href in ("/twin", "/impact", "/panel-health", "/map",
+                     "/leaderboard", "/recommendations",
+                     "/forecast", "/photo"):
             self.assertIn(f'href="{href}"', dashboard, href)
         js = self.client.get("/static/innovate.js").get_data(as_text=True)
         for token in ("/api/simulate", "/api/impact", "/api/settings",
@@ -1510,6 +1516,79 @@ class WebAppTestCase(unittest.TestCase):
                       ask("What is the weather forecast?"))
 
 
+    def test_multi_page_website_pages_nav_and_dark_mode(self):
+        # Anonymous: public pages 200, protected pages redirect to login.
+        for path in ("/", "/faq", "/login", "/register",
+                     "/forgot-password"):
+            self.assertEqual(self.client.get(path).status_code, 200, path)
+        for path in self.FEATURE_PAGE_PATHS + ("/profile",):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 302, path)
+            self.assertIn("/login", response.headers["Location"], path)
+        # /health stays the JSON health-check, not a page.
+        health = self.client.get("/health")
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.get_json()["status"], "ok")
+
+        self.login_user(self.client)
+        titles = {
+            "/dashboard": "Dashboard", "/import": "Import Solar Data",
+            "/analytics": "Analytics", "/alerts": "Alerts",
+            "/prediction": "ML Prediction", "/forecast": "Weather Forecast",
+            "/twin": "Solar Twin Simulator", "/impact": "Carbon",
+            "/panel-health": "Panel Health", "/map": "Plant Map",
+            "/leaderboard": "Leaderboard",
+            "/recommendations": "Recommendations",
+            "/photo": "Photo Analysis", "/assistant": "AI Assistant",
+            "/history": "Import History",
+        }
+        for path, title in titles.items():
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200, path)
+            html = response.get_data(as_text=True)
+            self.assertIn(f"<title>{title}", html, path)
+            # Premium chrome on every page: dark toggle + theme script.
+            self.assertIn('id="theme-toggle"', html, path)
+            self.assertIn("/static/theme.js", html, path)
+            # Main menu links to real pages, never dashboard anchors.
+            self.assertNotIn('href="/dashboard#', html, path)
+            self.assertNotIn('href="#"', html, path)
+            # Active nav state for this page.
+            self.assertIn("nav-active", html, path)
+            # No duplicate ids within a page.
+            ids = re.findall(r'id="([^"]+)"', html)
+            self.assertEqual(len(ids), len(set(ids)),
+                             (path, [i for i in ids
+                                     if ids.count(i) > 1]))
+        # Overview is a summary with quick links, not every feature.
+        overview = self.client.get("/dashboard").get_data(as_text=True)
+        for token in ("overview-kpis", "overview-alerts",
+                      "overview-health", "overview-recent", "quick-card"):
+            self.assertIn(token, overview, token)
+        self.assertNotIn('id="file-input"', overview)
+        self.assertNotIn('id="twin"', overview)
+        # Feature controls live on their own pages only.
+        self.assertIn('id="file-input"',
+                      self.client.get("/import").get_data(as_text=True))
+        self.assertIn('id="chart"',
+                      self.client.get("/analytics").get_data(as_text=True))
+        self.assertIn('id="voice-button"',
+                      self.client.get("/assistant").get_data(as_text=True))
+        # Old anchor links redirect client-side via nav.js mapping.
+        nav_js = self.client.get("/static/nav.js").get_data(as_text=True)
+        for token in ('"#import": "/import"', '"#health": "/panel-health"',
+                      '"#ai-assistant": "/assistant"'):
+            self.assertIn(token, nav_js, token)
+        # Page-specific JS guards: loaders check element existence.
+        app_js = self.client.get("/static/app.js").get_data(as_text=True)
+        self.assertIn('if (!document.getElementById("analytics-empty"))',
+                      app_js)
+        innovate_js = self.client.get(
+            "/static/innovate.js").get_data(as_text=True)
+        self.assertIn('document.getElementById("twin")', innovate_js)
+        self.assertNotIn('if (!document.getElementById("twin")) return;',
+                         innovate_js.split("DOMContentLoaded")[-1])
+
 class BrevoMailerTestCase(unittest.TestCase):
     """Brevo HTTPS API mailer (Render free tier blocks SMTP ports)."""
 
@@ -1557,6 +1636,7 @@ class BrevoMailerTestCase(unittest.TestCase):
         mailer = BrevoApiMailer(api_key="", sender="")
         with self.assertRaises(EmailNotConfigured):
             mailer.send_otp("user@example.com", "123456", "register")
+
 
 
 if __name__ == "__main__":

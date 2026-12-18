@@ -1,357 +1,72 @@
 {% extends "base.html" %}
 {% block title %}Dashboard &mdash; SolarPulse Analytics{% endblock %}
 {% block content %}
-<section class="dashboard-head">
-  <h1>Dashboard</h1>
-  <p class="muted">Signed in as {{ user.name }} ({{ user.email }}) &middot;
-  <a href="{{ url_for('main.profile') }}">View profile</a></p>
-</section>
-
-<nav class="anchor-chips" aria-label="Dashboard sections">
-  <a href="#import">Import</a><a href="#analytics">Analytics</a>
-  <a href="#alerts">Alerts</a><a href="#prediction">Prediction</a>
-  <a href="#twin">&#9728;&#65039; Solar Twin</a>
-  <a href="#impact">&#127757; Impact</a>
-  <a href="#health">&#129657; Health</a>
-  <a href="#plant-map">&#128506;&#65039; Map</a>
-  <a href="#leaderboard">&#127942; Leaderboard</a>
-  <a href="#recommendations">&#128161; Recommendations</a>
-  <a href="#forecast">&#127782;&#65039; Forecast</a>
-  <a href="#photo">&#128248; Photo</a>
-  <a href="#ai-assistant">&#129302; AI</a>
-  <a href="#history">History</a>
-</nav>
-
-<section class="card" id="import">
-  <h2>&#11014;&#65039; Import solar data</h2>
-  <p>Supported: CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF,
-  DOCX, JPG, JPEG, PNG, WEBP. Extracted data is shown for your review first;
-  nothing is imported until you confirm it. First we check whether the data is solar at all; non-solar files are blocked. For large files the preview shows
-  the first 100 rows for editing, but confirming imports <strong>all</strong> rows.</p>
-  <ol id="import-steps" class="import-steps">
-    <li data-step="1" class="step-active">1. Choose file</li>
-    <li data-step="2">2. Solar check</li>
-    <li data-step="3">3. Preview &amp; verify</li>
-    <li data-step="4">4. Import</li>
-  </ol>
-  <div id="drop-zone" class="drop-zone" tabindex="0">
-    <p>Drag and drop a file here, or</p>
-    <label class="button" for="file-input">Choose file</label>
-    <input id="file-input" type="file" hidden
-      accept=".csv,.xlsx,.xls,.json,.xml,.parquet,.txt,.tsv,.md,.markdown,.pdf,.docx,.jpg,.jpeg,.png,.webp">
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#128202;</span>
+  <div>
+    <h1>Dashboard</h1>
+    <p class="muted">Welcome back, {{ user.name }} ({{ user.email }}) &middot;
+    <a href="{{ url_for('main.profile') }}">View profile</a></p>
   </div>
-  <div id="chosen-file" class="chosen-file" hidden>
-    <span id="chosen-file-info"></span>
-    <button id="analyse-button" class="button" type="button">
-      Analyse file</button>
-    <button id="remove-file-button" class="button button-secondary"
-      type="button">&#10005; Remove</button>
-  </div>
-  <p id="upload-status" class="muted" role="status"></p>
-  <div id="preview" hidden>
-    <h3 id="preview-title"></h3>
-    <div id="solar-panel" class="solar-panel" role="status"></div>
-    <p id="preview-meta"></p>
-    <div id="preview-warnings"></div>
-    <div id="preview-validation"></div>
-    <h4>Extracted content preview</h4>
-    <div class="table-wrap"><table id="preview-table"></table></div>
-    <details id="preview-text-wrap" hidden>
-      <summary>Extracted text (cleaned preview)</summary>
-      <pre id="preview-text"></pre>
-    </details>
-    <div class="download-row">
-      <span class="muted">Download extracted data:</span>
-      <span id="preview-downloads"></span>
-    </div>
-    <label class="confirm-label" id="solar-ack-label" hidden>
-      <input type="checkbox" id="solar-ack-checkbox">
-      I confirm this is solar data (the solar check was not certain).
-    </label>
-    <label class="confirm-label">
-      <input type="checkbox" id="confirm-checkbox">
-      I have reviewed this extracted data and confirm it is correct to import.
-    </label>
-    <p id="verified-badge" class="verified-badge" hidden>
-      &#9989; Verified by you &mdash; ready to import.</p>
-    <button id="confirm-button" class="button" type="button" disabled>Confirm import</button>
-    <button id="clear-preview-button" class="button button-secondary"
-      type="button">&#10005; Clear / remove file</button>
-  </div>
-</section>
+</header>
 
-<section class="card" id="analytics">
-  <h2>&#128202; Your analytics</h2>
-  <div id="analytics-empty" class="muted">No verified readings yet. Import a file above to see analytics from your own data.</div>
-  <div id="analytics-body" hidden>
-    <div id="analytics-kpis" class="kpis"></div>
-    <div class="charts-grid">
-      <figure class="chart-card">
-        <figcaption id="chart-energy-title">Energy generation over time</figcaption>
-        <div id="chart" aria-label="Energy generation over time chart"></div>
-        <details class="chart-data"><summary>Data table</summary>
-          <div id="chart-energy-table"></div></details>
-      </figure>
-      <figure class="chart-card">
-        <figcaption id="chart-groups-title">Plant / location comparison</figcaption>
-        <div id="chart-groups" aria-label="Plant or location comparison chart"></div>
-        <details class="chart-data"><summary>Data table</summary>
-          <div id="chart-groups-table"></div></details>
-      </figure>
-      <figure class="chart-card">
-        <figcaption id="chart-scatter-title">Irradiance vs output</figcaption>
-        <div id="chart-scatter" aria-label="Irradiance versus output scatter chart"></div>
-        <details class="chart-data"><summary>Data table</summary>
-          <div id="chart-scatter-table"></div></details>
-      </figure>
-      <figure class="chart-card">
-        <figcaption id="chart-efficiency-title">Panel efficiency</figcaption>
-        <div id="chart-efficiency" aria-label="Panel efficiency chart"></div>
-        <details class="chart-data"><summary>Data table</summary>
-          <div id="chart-efficiency-table"></div></details>
-      </figure>
+<section class="card" aria-label="Overview summary">
+  <div id="overview-kpis" class="kpis">
+    <p class="muted">Loading your summary&hellip;</p>
+  </div>
+  <div class="overview-panels">
+    <div>
+      <h2>&#128276; Alerts</h2>
+      <p id="overview-alerts" class="muted">Checking alerts&hellip;</p>
+      <a class="button button-small button-secondary"
+         href="{{ url_for('main.alerts_page') }}">View alerts</a>
     </div>
-    <div id="analytics-details"></div>
-    <div class="download-row">
-      <span class="muted">Download report:</span>
-      <span id="report-downloads"></span>
+    <div>
+      <h2>&#129657; Panel health</h2>
+      <p id="overview-health" class="muted">Checking health&hellip;</p>
+      <a class="button button-small button-secondary"
+         href="{{ url_for('main.panel_health') }}">View health scores</a>
     </div>
-    <div class="download-row">
-      <span class="muted">Download all my verified data:</span>
-      <span id="all-downloads"></span>
+    <div>
+      <h2>&#128337; Recent imports</h2>
+      <div id="overview-recent" class="muted">Loading imports&hellip;</div>
+      <a class="button button-small button-secondary"
+         href="{{ url_for('main.history_page') }}">Full history</a>
     </div>
   </div>
 </section>
 
-<section class="card" id="alerts">
-  <h2>&#128276; Alerts
-    <span id="alerts-count" class="alerts-badge" hidden></span></h2>
-  <p class="muted">Automatic checks on your verified data:
-  underperforming plants, efficiency problems, unusual readings,
-  missing days and duplicates. In-app only &mdash; no alert emails
-  are sent.</p>
-  <button id="alerts-refresh-button" class="button button-small button-secondary"
-    type="button">&#8635; Refresh alerts</button>
-  <button id="alerts-restore-button" class="button button-small button-secondary"
-    type="button" hidden>Restore dismissed alerts</button>
-  <div id="alerts-body" class="muted">Loading alerts&hellip;</div>
-  <p id="alerts-status" role="status" class="muted"></p>
-</section>
-
-<section class="card" id="prediction">
-  <h2>&#128302; ML Prediction</h2>
-  <p class="muted">A regression model trained only on your verified
-  readings. Accuracy is measured on held-out rows; if your data is
-  not enough yet, no prediction is invented.</p>
-  <div id="prediction-model" class="muted">Loading model&hellip;</div>
-  <div id="prediction-scenario"></div>
-  <form id="prediction-form" class="prediction-form">
-    <div class="prediction-grid">
-      <label>Irradiance (W/m&sup2;)
-        <input type="number" id="predict-irradiance_w_m2" step="any"
-               min="0" max="1500" placeholder="e.g. 800"></label>
-      <label>Temperature (&deg;C)
-        <input type="number" id="predict-temperature_c" step="any"
-               min="-20" max="60" placeholder="e.g. 30"></label>
-      <label>Humidity (%)
-        <input type="number" id="predict-humidity_pct" step="any"
-               min="0" max="100" placeholder="e.g. 50"></label>
-      <label>Wind speed (m/s)
-        <input type="number" id="predict-wind_speed_ms" step="any"
-               min="0" max="50" placeholder="e.g. 3"></label>
-    </div>
-    <button id="predict-button" class="button" type="submit" disabled>
-      Predict</button>
-    <p id="prediction-result" role="status"></p>
-  </form>
-</section>
-
-
-<section class="card" id="twin">
-  <h2>&#9728;&#65039; Solar Twin &mdash; What-If Simulator</h2>
-  <p class="muted">A virtual copy of your plant. Move the sliders to
-  estimate how extra panels, tilt, dust, cloud, temperature and
-  cleaning change generation. Baseline comes from your verified
-  average daily energy (or a manual baseline you type). This is a
-  transparent estimate with formulas shown &mdash; not a measurement.</p>
-  <p id="twin-baseline" class="muted" role="status">Loading baseline&hellip;</p>
-  <div class="sim-grid">
-    <label>Additional panels <span id="sim-panels-value">0%</span>
-      <input type="range" id="sim-additional_panels_pct"
-             min="-50" max="200" step="5" value="0"></label>
-    <label>Tilt change from current <span id="sim-tilt-value">0&deg;</span>
-      <input type="range" id="sim-tilt_change_deg"
-             min="-30" max="30" step="1" value="0"></label>
-    <label>Dust / soiling <span id="sim-soiling-value">0%</span>
-      <input type="range" id="sim-soiling_pct"
-             min="0" max="50" step="1" value="0"></label>
-    <label>Cloud cover <span id="sim-cloud-value">0%</span>
-      <input type="range" id="sim-cloud_cover_pct"
-             min="0" max="90" step="5" value="0"></label>
-    <label>Temperature change <span id="sim-temp-value">0&deg;C</span>
-      <input type="range" id="sim-temperature_change_c"
-             min="-15" max="20" step="1" value="0"></label>
-    <label class="sim-check">
-      <input type="checkbox" id="sim-cleaning">
-      Panels cleaned (dust loss removed)</label>
-    <label>Manual baseline kWh/day (optional)
-      <input type="number" id="sim-manual_baseline_kwh" min="0"
-             step="any" placeholder="Leave blank to use your data"></label>
-  </div>
-  <div id="twin-result" role="status"></div>
-  <details class="chart-data"><summary>Formulas &amp; assumptions</summary>
-    <div id="twin-formulas" class="muted"></div></details>
-</section>
-
-<section class="card" id="impact">
-  <h2>&#127757; Carbon &amp; Money Savings</h2>
-  <p class="muted">Your verified generation translated into CO&#8322;
-  avoided, trees equivalent, homes powered and &#8377; saved.
-  Conversion factors are stated assumptions &mdash; edit them to
-  match your tariff.</p>
-  <div id="impact-body" class="muted">Loading impact&hellip;</div>
-  <form id="impact-settings" class="prediction-form">
-    <div class="prediction-grid">
-      <label>Tariff (&#8377;/kWh)
-        <input type="number" id="impact-tariff" step="any"
-               min="0" max="100"></label>
-      <label>CO&#8322; factor (kg/kWh)
-        <input type="number" id="impact-co2" step="any"
-               min="0" max="5"></label>
-    </div>
-    <button id="impact-save-button" class="button button-small"
-      type="submit">Save settings</button>
-    <button id="impact-card-button" class="button button-small button-secondary"
-      type="button">&#127912; Download achievement card (PNG)</button>
-    <p id="impact-status" role="status" class="muted"></p>
-  </form>
-</section>
-
-<section class="card" id="health">
-  <h2>&#129657; Panel Health Scores</h2>
-  <p class="muted">A 0&ndash;100 heuristic health score per plant from
-  efficiency, output per unit sunlight, reading stability and data
-  completeness &mdash; with reasons and actions. Not a certified
-  inspection.</p>
-  <button id="health-refresh-button" class="button button-small button-secondary"
-    type="button">&#8635; Refresh health</button>
-  <div id="health-body" class="muted">Loading health scores&hellip;</div>
-</section>
-
-<section class="card" id="plant-map">
-  <h2>&#128506;&#65039; Plant Map</h2>
-  <p class="muted">Your plants across India, coloured by performance
-  vs your fleet median. Click a marker for details. Stylised map
-  &mdash; no external tiles are loaded.</p>
-  <div id="map-body" class="muted">Loading map&hellip;</div>
-  <div id="map-details" role="status"></div>
-  <div id="map-unknown" class="muted"></div>
-</section>
-
-<section class="card" id="leaderboard">
-  <h2>&#127942; Leaderboard &amp; Badges</h2>
-  <p class="muted">Plant rankings by average daily verified energy,
-  with medals, badges, good-day streaks and a weekly champion.</p>
-  <div id="leaderboard-body" class="muted">Loading leaderboard&hellip;</div>
-</section>
-
-<section class="card" id="recommendations">
-  <h2>&#128161; Smart Recommendations</h2>
-  <p class="muted">Ranked actions from your verified data, each with
-  estimated gain, effort, confidence and method. Estimates only
-  &mdash; verify on site before spending.</p>
-  <button id="recommendations-refresh-button"
-    class="button button-small button-secondary" type="button">
-    &#8635; Refresh recommendations</button>
-  <div id="recommendations-body" class="muted">
-    Loading recommendations&hellip;</div>
-</section>
-
-<section class="card" id="forecast">
-  <h2>&#127782;&#65039; Weather-Aware Forecast</h2>
-  <p class="muted">Tomorrow's Open-Meteo weather forecast for your
-  plant cities, fed into your own ML model for a generation estimate
-  with an uncertainty range.</p>
-  <form id="forecast-form" class="help-row">
-    <input type="text" id="forecast-city"
-           placeholder="City (blank = your plant cities)">
-    <button id="forecast-button" class="button" type="submit">
-      Get forecast</button>
-  </form>
-  <div id="forecast-body" class="muted">Loading forecast&hellip;</div>
-</section>
-
-<section class="card" id="photo">
-  <h2>&#128248; Panel Photo Analysis</h2>
-  <p class="muted">Upload a panel photo for a <strong>visual</strong>
-  dust/shading estimate. A photo is <strong>not electrical
-  data</strong> &mdash; this cannot confirm generation, cracks or
-  faults. Your photo is analysed in memory and
-  <strong>not stored</strong>; only the result is saved.</p>
-  <form id="photo-form" class="prediction-form">
-    <div class="prediction-grid">
-      <label>Panel photo (JPG/PNG/WEBP, max 10 MB)
-        <input type="file" id="photo-input"
-               accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
-      <label>Plant (optional)
-        <input type="text" id="photo-plant" list="photo-plant-list"
-               placeholder="e.g. SP001">
-        <datalist id="photo-plant-list"></datalist></label>
-    </div>
-    <button id="photo-button" class="button" type="submit">
-      Analyse photo</button>
-    <p id="photo-status" role="status" class="muted"></p>
-  </form>
-  <div id="photo-result"></div>
-  <h3>Past photo analyses</h3>
-  <div id="photo-history" class="muted">Loading&hellip;</div>
-</section>
-
-<section class="card" id="ai-assistant">
-  <h2>&#129302; AI Assistant &mdash; Smart Insights</h2>
-  <p class="muted">Built-in AI assistant. Insights and answers come
-  only from your verified imported data &mdash; missing values are
-  never invented.</p>
-  <button id="insights-refresh-button" class="button button-small button-secondary"
-    type="button">&#8635; Refresh insights</button>
-  <div id="insights" class="muted">Loading insights&hellip;</div>
-  <div class="help-box">
-    <label for="help-question">Ask the AI Assistant about your data,
-    solar basics, or using SolarPulse</label>
-    <div id="help-suggestions" class="help-suggestions"></div>
-    <div id="help-chat" class="help-chat" aria-live="polite"></div>
-    <div class="help-row">
-      <input type="text" id="help-question"
-             placeholder="e.g. Which plant is best?">
-      <button id="help-button" class="button" type="button">Ask</button>
-      <button id="voice-button" class="button button-secondary"
-        type="button" aria-pressed="false"
-        title="Ask by voice (Chrome works best)">&#127897;&#65039; Voice</button>
-      <button id="speak-toggle" class="button button-secondary"
-        type="button" aria-pressed="false"
-        title="Speak answers aloud">&#128263; Speak: off</button>
-      <button id="help-clear-button" class="button button-secondary"
-        type="button">Clear chat</button>
-    </div>
-    <p id="help-answer" role="status" class="muted"></p>
-    <p id="voice-status" role="status" class="muted"></p>
-  </div>
-</section>
-
-<section class="card" id="history">
-  <h2>&#128337; Import history</h2>
-  <div id="history-body" class="muted">Loading&hellip;</div>
-  <div class="danger-zone">
-    <h3>Delete my data</h3>
-    <p class="muted">Erase every import and reading in your account.
-    This cannot be undone. Your account itself stays.</p>
-    <button id="delete-all-button" class="button button-danger" type="button">
-      Delete all my imported data</button>
-    <p id="delete-status" role="status"></p>
+<section aria-label="Explore SolarPulse">
+  <h2 class="section-title">Explore SolarPulse</h2>
+  <div class="quick-grid">
+    {% set cards = [
+      ('main.import_data', '⬆️', 'Import', 'Upload, solar-check, preview & verify'),
+      ('main.analytics_page', '📊', 'Analytics', 'KPIs, charts & reports'),
+      ('main.alerts_page', '🔔', 'Alerts', 'Problems spotted in your data'),
+      ('main.prediction_page', '🔮', 'Prediction', 'ML generation prediction'),
+      ('main.forecast_page', '🌦️', 'Forecast', "Tomorrow's weather + prediction"),
+      ('main.twin_page', '☀️', 'Solar Twin', 'What-if simulator'),
+      ('main.impact_page', '🌍', 'Carbon & Money', 'CO₂, trees & ₹ saved'),
+      ('main.panel_health', '🩺', 'Panel Health', 'Health score per plant'),
+      ('main.map_page', '🗺️', 'Plant Map', 'Plants across India'),
+      ('main.leaderboard_page', '🏆', 'Leaderboard', 'Rankings, badges & streaks'),
+      ('main.recommendations_page', '💡', 'Recommendations', 'Ranked improvement actions'),
+      ('main.photo_page', '📸', 'Photo Analysis', 'Visual dust/shading estimate'),
+      ('main.assistant_page', '🤖', 'AI Assistant', 'Ask by text or voice'),
+      ('main.history_page', '🕘', 'History', 'Imports, downloads & delete'),
+      ('main.profile', '👤', 'Profile', 'Account, name & password'),
+      ('main.faq', '❓', 'FAQs', 'Help and how it works'),
+    ] %}
+    {% for endpoint, icon, title, desc in cards %}
+    <a class="quick-card" href="{{ url_for(endpoint) }}">
+      <span class="quick-icon" aria-hidden="true">{{ icon }}</span>
+      <strong>{{ title }}</strong>
+      <span class="muted">{{ desc }}</span>
+    </a>
+    {% endfor %}
   </div>
 </section>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='app.js') }}"></script>
-<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+<script src="{{ url_for('static', filename='overview.js') }}"></script>
 {% endblock %}

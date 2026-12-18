@@ -692,7 +692,7 @@ def recommendations(rows: list[dict],
         base["avg_daily_energy_kwh"] * 0.10,
         "High (capex)", "High",
         "Linear scaling assumption; check inverter capacity and "
-        "roof/land space first.", link="#twin")
+        "roof/land space first.", link="/twin")
     recs.sort(key=lambda r: -(r["estimated_gain_inr_per_month"] or 0))
     for index, rec in enumerate(recs, start=1):
         rec["priority"] = index

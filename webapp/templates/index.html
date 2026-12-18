@@ -1,4 +1,14 @@
 {% extends "base.html" %}
+{% block title %}Home &mdash; SolarPulse Analytics<section class="card">
+  <h2>Explore the platform</h2>
+  <p class="muted">Every feature has its own page:
+  Import &middot; Analytics &middot; Alerts &middot; Prediction &middot;
+  Forecast &middot; Solar Twin &middot; Carbon &amp; Money &middot;
+  Panel Health &middot; Plant Map &middot; Leaderboard &middot;
+  Recommendations &middot; Photo Analysis &middot; AI Assistant &middot;
+  History &middot; Profile &mdash; with premium dark mode on every page.</p>
+</section>
+{% endblock %}
 {% block content %}
 <section class="hero">
   <p class="hero-eyebrow">&#9728;&#65039; SolarPulse Analytics</p>
@@ -8,8 +18,13 @@
   honestly can, shows you a preview and validation report, and imports only
   the measurements you review and confirm into your own account.</p>
   <p class="hero-cta">
+    {% if current_user %}
+    <a class="button" href="{{ url_for('main.dashboard') }}">Open your dashboard</a>
+    <a class="button button-secondary" href="{{ url_for('main.import_data') }}">Import data</a>
+    {% else %}
     <a class="button" href="{{ url_for('main.register') }}">Create your account</a>
     <a class="button button-secondary" href="{{ url_for('main.login') }}">Log in</a>
+    {% endif %}
   </p>
 </section>
 
@@ -70,5 +85,14 @@
     <li>Confirm the import and explore analytics and AI insights from your
     verified readings.</li>
   </ol>
+</section>
+<section class="card">
+  <h2>Explore the platform</h2>
+  <p class="muted">Every feature has its own page:
+  Import &middot; Analytics &middot; Alerts &middot; Prediction &middot;
+  Forecast &middot; Solar Twin &middot; Carbon &amp; Money &middot;
+  Panel Health &middot; Plant Map &middot; Leaderboard &middot;
+  Recommendations &middot; Photo Analysis &middot; AI Assistant &middot;
+  History &middot; Profile &mdash; with premium dark mode on every page.</p>
 </section>
 {% endblock %}

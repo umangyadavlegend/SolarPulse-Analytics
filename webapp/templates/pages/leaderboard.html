@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Leaderboard &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Leaderboard</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#127942;</span>
+  <div><h1>Leaderboard</h1><p class="muted">Plant rankings, medals, badges and streaks.</p></div>
+</header>
+<section class="card" id="leaderboard">
+  <p class="muted">Plant rankings by average daily verified energy,
+  with medals, badges, good-day streaks and a weekly champion.</p>
+  <div id="leaderboard-body" class="muted">Loading leaderboard&hellip;</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+{% endblock %}

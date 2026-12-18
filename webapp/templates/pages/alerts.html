@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Alerts &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Alerts</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#128276;</span>
+  <div><h1>Alerts</h1><p class="muted">Automatic checks for underperformance, efficiency problems, outliers and missing data.</p></div>
+</header>
+<section class="card" id="alerts">
+  <p class="muted">Active alerts: <span id="alerts-count" class="alerts-badge" hidden></span></p>
+  <p class="muted">Automatic checks on your verified data:
+  underperforming plants, efficiency problems, unusual readings,
+  missing days and duplicates. In-app only &mdash; no alert emails
+  are sent.</p>
+  <button id="alerts-refresh-button" class="button button-small button-secondary"
+    type="button">&#8635; Refresh alerts</button>
+  <button id="alerts-restore-button" class="button button-small button-secondary"
+    type="button" hidden>Restore dismissed alerts</button>
+  <div id="alerts-body" class="muted">Loading alerts&hellip;</div>
+  <p id="alerts-status" role="status" class="muted"></p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

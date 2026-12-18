@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Import History &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Import History</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#128337;</span>
+  <div><h1>Import History</h1><p class="muted">Your imports, downloads, and delete controls for your data.</p></div>
+</header>
+<section class="card" id="history">
+  <div id="history-body" class="muted">Loading&hellip;</div>
+  <div class="danger-zone">
+    <h3>Delete my data</h3>
+    <p class="muted">Erase every import and reading in your account.
+    This cannot be undone. Your account itself stays.</p>
+    <button id="delete-all-button" class="button button-danger" type="button">
+      Delete all my imported data</button>
+    <p id="delete-status" role="status"></p>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

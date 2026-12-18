@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}ML Prediction &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">ML Prediction</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#128302;</span>
+  <div><h1>ML Prediction</h1><p class="muted">Predict generation from weather conditions using a model trained on your verified data.</p></div>
+</header>
+<section class="card" id="prediction">
+  <p class="muted">A regression model trained only on your verified
+  readings. Accuracy is measured on held-out rows; if your data is
+  not enough yet, no prediction is invented.</p>
+  <div id="prediction-model" class="muted">Loading model&hellip;</div>
+  <div id="prediction-scenario"></div>
+  <form id="prediction-form" class="prediction-form">
+    <div class="prediction-grid">
+      <label>Irradiance (W/m&sup2;)
+        <input type="number" id="predict-irradiance_w_m2" step="any"
+               min="0" max="1500" placeholder="e.g. 800"></label>
+      <label>Temperature (&deg;C)
+        <input type="number" id="predict-temperature_c" step="any"
+               min="-20" max="60" placeholder="e.g. 30"></label>
+      <label>Humidity (%)
+        <input type="number" id="predict-humidity_pct" step="any"
+               min="0" max="100" placeholder="e.g. 50"></label>
+      <label>Wind speed (m/s)
+        <input type="number" id="predict-wind_speed_ms" step="any"
+               min="0" max="50" placeholder="e.g. 3"></label>
+    </div>
+    <button id="predict-button" class="button" type="submit" disabled>
+      Predict</button>
+    <p id="prediction-result" role="status"></p>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

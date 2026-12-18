@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Panel Health &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Panel Health</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#129657;</span>
+  <div><h1>Panel Health</h1><p class="muted">A 0-100 health score and grade for every plant, with actions.</p></div>
+</header>
+<section class="card" id="health">
+  <p class="muted">A 0&ndash;100 heuristic health score per plant from
+  efficiency, output per unit sunlight, reading stability and data
+  completeness &mdash; with reasons and actions. Not a certified
+  inspection.</p>
+  <button id="health-refresh-button" class="button button-small button-secondary"
+    type="button">&#8635; Refresh health</button>
+  <div id="health-body" class="muted">Loading health scores&hellip;</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+{% endblock %}

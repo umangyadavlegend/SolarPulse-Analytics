@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Profile &mdash; SolarPulse Analytics{% endblock %}
 {% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.index') }}">Home</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Profile</span>
+</nav>
 <section class="card profile-card">
   <h1><span class="avatar avatar-large" aria-hidden="true">{{ user.name[:1]|upper }}</span>
   {{ user.name }}</h1>

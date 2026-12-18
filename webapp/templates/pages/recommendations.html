@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Recommendations &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Recommendations</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#128161;</span>
+  <div><h1>Recommendations</h1><p class="muted">Ranked actions with estimated gain, effort and confidence.</p></div>
+</header>
+<section class="card" id="recommendations">
+  <p class="muted">Ranked actions from your verified data, each with
+  estimated gain, effort, confidence and method. Estimates only
+  &mdash; verify on site before spending.</p>
+  <button id="recommendations-refresh-button"
+    class="button button-small button-secondary" type="button">
+    &#8635; Refresh recommendations</button>
+  <div id="recommendations-body" class="muted">
+    Loading recommendations&hellip;</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+{% endblock %}

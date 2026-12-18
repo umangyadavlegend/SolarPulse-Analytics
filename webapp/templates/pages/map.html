@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Plant Map &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Plant Map</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#128506;&#65039;</span>
+  <div><h1>Plant Map</h1><p class="muted">Your plants across India, coloured by performance.</p></div>
+</header>
+<section class="card" id="plant-map">
+  <p class="muted">Your plants across India, coloured by performance
+  vs your fleet median. Click a marker for details. Stylised map
+  &mdash; no external tiles are loaded.</p>
+  <div id="map-body" class="muted">Loading map&hellip;</div>
+  <div id="map-details" role="status"></div>
+  <div id="map-unknown" class="muted"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+{% endblock %}

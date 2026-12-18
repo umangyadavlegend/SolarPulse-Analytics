@@ -626,8 +626,43 @@ def reset_password():
 @bp.route("/dashboard")
 @login_required_page
 def dashboard():
+    """Overview page: summary + quick links (features live on their
+    own pages below, like a normal multi-page website)."""
     return render_template("dashboard.html", user=g.user,
                            schema=CANONICAL_SCHEMA)
+
+
+# Separate page per feature. Endpoint name -> (path, template).
+FEATURE_PAGES = [
+    ("/import", "import_data", "pages/import.html"),
+    ("/analytics", "analytics_page", "pages/analytics.html"),
+    ("/alerts", "alerts_page", "pages/alerts.html"),
+    ("/prediction", "prediction_page", "pages/prediction.html"),
+    ("/forecast", "forecast_page", "pages/forecast.html"),
+    ("/twin", "twin_page", "pages/twin.html"),
+    ("/impact", "impact_page", "pages/impact.html"),
+    # /health stays the JSON health-check; the page is /panel-health.
+    ("/panel-health", "panel_health", "pages/panel-health.html"),
+    ("/map", "map_page", "pages/map.html"),
+    ("/leaderboard", "leaderboard_page", "pages/leaderboard.html"),
+    ("/recommendations", "recommendations_page",
+     "pages/recommendations.html"),
+    ("/photo", "photo_page", "pages/photo.html"),
+    ("/assistant", "assistant_page", "pages/assistant.html"),
+    ("/history", "history_page", "pages/history.html"),
+]
+
+
+def _feature_page_view(template):
+    def view():
+        return render_template(template, user=g.user,
+                               schema=CANONICAL_SCHEMA)
+    return login_required_page(view)
+
+
+for _path, _endpoint, _template in FEATURE_PAGES:
+    bp.add_url_rule(_path, endpoint=_endpoint,
+                    view_func=_feature_page_view(_template))
 
 
 @bp.route("/api/me")

@@ -288,7 +288,7 @@ def _innovate_answer(lowered: str, rows: list[dict]) -> str | None:
                     "dust, cloud and temperature to see estimated "
                     "daily/monthly energy and ₹ change, with the "
                     "formulas shown.")
-        return ("Open the Solar Twin simulator on your dashboard. "
+        return ("Open the Solar Twin page (/twin). "
                 "Import verified energy data for a real baseline, "
                 "or type a manual kWh/day baseline to explore "
                 "what-if scenarios.")
@@ -304,7 +304,7 @@ def _innovate_answer(lowered: str, rows: list[dict]) -> str | None:
                 "Chennai, Lucknow) and your plants will appear on "
                 "the Plant Map.")
     if any(w in lowered for w in ("photo", "picture of", "dust on")):
-        return ("Use Panel Photo Analysis on your dashboard: upload "
+        return ("Use the Photo Analysis page (/photo): upload "
                 "a panel photo for a visual dust/shading estimate. "
                 "It is not electrical data and cannot confirm "
                 "generation or faults — your photo is analysed in "
@@ -374,7 +374,7 @@ _SITE_TOPICS = [
      "can choose another file; imported data is not affected."),
     (("upload", "import", "format", "file", "csv", "xlsx", "pdf",
       "docx", "add data"),
-     "Use Import on the dashboard: choose or drop a file (CSV, XLSX, "
+     "Use the Import page (/import): choose or drop a file (CSV, XLSX, "
      "XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF, DOCX or an "
      "image), click Analyse file, review the solar check and "
      "extracted preview, tick the confirmation box, then Confirm "
@@ -665,7 +665,7 @@ def answer_question(question: str, rows: list[dict] | None = None,
                                   "problems with my plant",
                                   "underperform")):
         if alerts is None:
-            answer = ("Open the Alerts section on your dashboard — "
+            answer = ("Open the Alerts page (/alerts) — "
                       "it checks your verified data for "
                       "underperforming plants, efficiency problems, "
                       "outliers, missing days and duplicates.")
@@ -684,7 +684,7 @@ def answer_question(question: str, rows: list[dict] | None = None,
         if model is None or not model.get("ok"):
             answer = (model or {}).get(
                 "message",
-                "Use the Prediction section on your dashboard: it "
+                "Use the Prediction page (/prediction): it "
                 "trains a regression on your verified readings and "
                 "estimates output for conditions you enter.")
             if model is not None and not model.get("ok"):

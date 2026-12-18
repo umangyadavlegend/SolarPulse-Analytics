@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Photo Analysis &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Photo Analysis</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#128248;</span>
+  <div><h1>Photo Analysis</h1><p class="muted">Visual dust and shading estimate from a panel photo — never electrical data.</p></div>
+</header>
+<section class="card" id="photo">
+  <p class="muted">Upload a panel photo for a <strong>visual</strong>
+  dust/shading estimate. A photo is <strong>not electrical
+  data</strong> &mdash; this cannot confirm generation, cracks or
+  faults. Your photo is analysed in memory and
+  <strong>not stored</strong>; only the result is saved.</p>
+  <form id="photo-form" class="prediction-form">
+    <div class="prediction-grid">
+      <label>Panel photo (JPG/PNG/WEBP, max 10 MB)
+        <input type="file" id="photo-input"
+               accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
+      <label>Plant (optional)
+        <input type="text" id="photo-plant" list="photo-plant-list"
+               placeholder="e.g. SP001">
+        <datalist id="photo-plant-list"></datalist></label>
+    </div>
+    <button id="photo-button" class="button" type="submit">
+      Analyse photo</button>
+    <p id="photo-status" role="status" class="muted"></p>
+  </form>
+  <div id="photo-result"></div>
+  <h3>Past photo analyses</h3>
+  <div id="photo-history" class="muted">Loading&hellip;</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+{% endblock %}

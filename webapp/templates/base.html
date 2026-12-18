@@ -21,33 +21,56 @@
           aria-label="Switch to dark mode" aria-pressed="false" title="Dark mode">&#127769;</button>
   <button class="nav-toggle" type="button" aria-expanded="false"
           aria-controls="main-nav" aria-label="Open menu">&#9776;</button>
+  {% set ep = request.endpoint or '' %}
+  {% set innovate_eps = ['main.twin_page','main.impact_page','main.panel_health','main.map_page','main.leaderboard_page','main.recommendations_page','main.forecast_page','main.photo_page'] %}
   <nav id="main-nav" aria-label="Main">
     {% if current_user %}
-      <a href="{{ url_for('main.dashboard') }}">&#127968; Home</a>
-      <a href="{{ url_for('main.dashboard') }}#import">&#11014;&#65039; Import</a>
-      <a href="{{ url_for('main.dashboard') }}#analytics">&#128202; Analytics</a>
-      <a href="{{ url_for('main.dashboard') }}#alerts">&#128276; Alerts
+      <a href="{{ url_for('main.index') }}"
+         {% if ep == 'main.index' %}class="nav-active" aria-current="page"{% endif %}>&#127968; Home</a>
+      <a href="{{ url_for('main.dashboard') }}"
+         {% if ep == 'main.dashboard' %}class="nav-active" aria-current="page"{% endif %}>&#128202; Dashboard</a>
+      <a href="{{ url_for('main.import_data') }}"
+         {% if ep == 'main.import_data' %}class="nav-active" aria-current="page"{% endif %}>&#11014;&#65039; Import</a>
+      <a href="{{ url_for('main.analytics_page') }}"
+         {% if ep == 'main.analytics_page' %}class="nav-active" aria-current="page"{% endif %}>&#128200; Analytics</a>
+      <a href="{{ url_for('main.alerts_page') }}"
+         {% if ep == 'main.alerts_page' %}class="nav-active" aria-current="page"{% endif %}>&#128276; Alerts
         <span id="alerts-badge" class="alerts-badge" hidden></span></a>
-      <a href="{{ url_for('main.dashboard') }}#prediction">&#128302; Prediction</a>
-      <a href="{{ url_for('main.dashboard') }}#ai-assistant">&#129302; AI Assistant</a>
+      <a href="{{ url_for('main.prediction_page') }}"
+         {% if ep == 'main.prediction_page' %}class="nav-active" aria-current="page"{% endif %}>&#128302; Prediction</a>
+      <a href="{{ url_for('main.assistant_page') }}"
+         {% if ep == 'main.assistant_page' %}class="nav-active" aria-current="page"{% endif %}>&#129302; AI Assistant</a>
       <span class="nav-dropdown">
-        <button id="innovate-toggle" class="link-button" type="button"
-                aria-expanded="false" aria-haspopup="true">
+        <button id="innovate-toggle"
+                class="link-button{% if ep in innovate_eps %} nav-active{% endif %}"
+                type="button" aria-expanded="false" aria-haspopup="true">
           &#10024; Innovate &#9662;</button>
         <span id="innovate-menu" class="nav-menu" hidden>
-          <a href="{{ url_for('main.dashboard') }}#twin">&#9728;&#65039; Solar Twin</a>
-          <a href="{{ url_for('main.dashboard') }}#impact">&#127757; Carbon &amp; Money</a>
-          <a href="{{ url_for('main.dashboard') }}#health">&#129657; Panel Health</a>
-          <a href="{{ url_for('main.dashboard') }}#plant-map">&#128506;&#65039; Plant Map</a>
-          <a href="{{ url_for('main.dashboard') }}#leaderboard">&#127942; Leaderboard</a>
-          <a href="{{ url_for('main.dashboard') }}#recommendations">&#128161; Recommendations</a>
-          <a href="{{ url_for('main.dashboard') }}#forecast">&#127782;&#65039; Weather Forecast</a>
-          <a href="{{ url_for('main.dashboard') }}#photo">&#128248; Photo Analysis</a>
+          <a href="{{ url_for('main.twin_page') }}"
+             {% if ep == 'main.twin_page' %}class="nav-active" aria-current="page"{% endif %}>&#9728;&#65039; Solar Twin</a>
+          <a href="{{ url_for('main.impact_page') }}"
+             {% if ep == 'main.impact_page' %}class="nav-active" aria-current="page"{% endif %}>&#127757; Carbon &amp; Money</a>
+          <a href="{{ url_for('main.panel_health') }}"
+             {% if ep == 'main.panel_health' %}class="nav-active" aria-current="page"{% endif %}>&#129657; Panel Health</a>
+          <a href="{{ url_for('main.map_page') }}"
+             {% if ep == 'main.map_page' %}class="nav-active" aria-current="page"{% endif %}>&#128506;&#65039; Plant Map</a>
+          <a href="{{ url_for('main.leaderboard_page') }}"
+             {% if ep == 'main.leaderboard_page' %}class="nav-active" aria-current="page"{% endif %}>&#127942; Leaderboard</a>
+          <a href="{{ url_for('main.recommendations_page') }}"
+             {% if ep == 'main.recommendations_page' %}class="nav-active" aria-current="page"{% endif %}>&#128161; Recommendations</a>
+          <a href="{{ url_for('main.forecast_page') }}"
+             {% if ep == 'main.forecast_page' %}class="nav-active" aria-current="page"{% endif %}>&#127782;&#65039; Weather Forecast</a>
+          <a href="{{ url_for('main.photo_page') }}"
+             {% if ep == 'main.photo_page' %}class="nav-active" aria-current="page"{% endif %}>&#128248; Photo Analysis</a>
         </span>
       </span>
-      <a href="{{ url_for('main.dashboard') }}#history">&#128337; History</a>
-      <a href="{{ url_for('main.faq') }}">&#10067; FAQs</a>
-      <a class="nav-profile" href="{{ url_for('main.profile') }}">
+      <a href="{{ url_for('main.history_page') }}"
+         {% if ep == 'main.history_page' %}class="nav-active" aria-current="page"{% endif %}>&#128337; History</a>
+      <a href="{{ url_for('main.faq') }}"
+         {% if ep == 'main.faq' %}class="nav-active" aria-current="page"{% endif %}>&#10067; FAQs</a>
+      <a class="nav-profile{% if ep == 'main.profile' %} nav-active{% endif %}"
+         href="{{ url_for('main.profile') }}"
+         {% if ep == 'main.profile' %}aria-current="page"{% endif %}>
         <span class="avatar" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>
         <span class="nav-user">{{ current_user.name }}</span>
       </a>
@@ -56,9 +79,12 @@
         <button type="submit" class="link-button">Log out</button>
       </form>
     {% else %}
-      <a href="{{ url_for('main.index') }}">&#127968; Home</a>
-      <a href="{{ url_for('main.faq') }}">&#10067; FAQs</a>
-      <a href="{{ url_for('main.login') }}">Log in</a>
+      <a href="{{ url_for('main.index') }}"
+         {% if ep == 'main.index' %}class="nav-active" aria-current="page"{% endif %}>&#127968; Home</a>
+      <a href="{{ url_for('main.faq') }}"
+         {% if ep == 'main.faq' %}class="nav-active" aria-current="page"{% endif %}>&#10067; FAQs</a>
+      <a href="{{ url_for('main.login') }}"
+         {% if ep == 'main.login' %}class="nav-active" aria-current="page"{% endif %}>Log in</a>
       <a class="button button-small" href="{{ url_for('main.register') }}">Create account</a>
     {% endif %}
   </nav>
@@ -72,8 +98,20 @@
   {% block content %}{% endblock %}
 </main>
 <footer class="site-footer">
-  <p>SolarPulse Analytics &mdash; only user-verified numerical measurements enter analytics.
-  &middot; <a href="{{ url_for('main.faq') }}">FAQs</a>
+  <p>SolarPulse Analytics &mdash; only user-verified numerical measurements enter analytics.</p>
+  <nav class="footer-nav" aria-label="Footer">
+    <a href="{{ url_for('main.index') }}">Home</a>
+    {% if current_user %}
+    <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+    <a href="{{ url_for('main.import_data') }}">Import</a>
+    <a href="{{ url_for('main.analytics_page') }}">Analytics</a>
+    <a href="{{ url_for('main.assistant_page') }}">AI Assistant</a>
+    <a href="{{ url_for('main.history_page') }}">History</a>
+    <a href="{{ url_for('main.profile') }}">Profile</a>
+    {% endif %}
+    <a href="{{ url_for('main.faq') }}">FAQs</a>
+  </nav>
+  <p>
   &middot; <button id="install-app-button" class="link-button footer-install"
     type="button">&#128242; Install app</button>
   <span id="install-status" role="status"></span></p>

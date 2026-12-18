@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Solar Twin Simulator &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Solar Twin Simulator</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#9728;&#65039;</span>
+  <div><h1>Solar Twin Simulator</h1><p class="muted">What-if experiments on a virtual copy of your plant.</p></div>
+</header>
+<section class="card" id="twin">
+  <p class="muted">A virtual copy of your plant. Move the sliders to
+  estimate how extra panels, tilt, dust, cloud, temperature and
+  cleaning change generation. Baseline comes from your verified
+  average daily energy (or a manual baseline you type). This is a
+  transparent estimate with formulas shown &mdash; not a measurement.</p>
+  <p id="twin-baseline" class="muted" role="status">Loading baseline&hellip;</p>
+  <div class="sim-grid">
+    <label>Additional panels <span id="sim-panels-value">0%</span>
+      <input type="range" id="sim-additional_panels_pct"
+             min="-50" max="200" step="5" value="0"></label>
+    <label>Tilt change from current <span id="sim-tilt-value">0&deg;</span>
+      <input type="range" id="sim-tilt_change_deg"
+             min="-30" max="30" step="1" value="0"></label>
+    <label>Dust / soiling <span id="sim-soiling-value">0%</span>
+      <input type="range" id="sim-soiling_pct"
+             min="0" max="50" step="1" value="0"></label>
+    <label>Cloud cover <span id="sim-cloud-value">0%</span>
+      <input type="range" id="sim-cloud_cover_pct"
+             min="0" max="90" step="5" value="0"></label>
+    <label>Temperature change <span id="sim-temp-value">0&deg;C</span>
+      <input type="range" id="sim-temperature_change_c"
+             min="-15" max="20" step="1" value="0"></label>
+    <label class="sim-check">
+      <input type="checkbox" id="sim-cleaning">
+      Panels cleaned (dust loss removed)</label>
+    <label>Manual baseline kWh/day (optional)
+      <input type="number" id="sim-manual_baseline_kwh" min="0"
+             step="any" placeholder="Leave blank to use your data"></label>
+  </div>
+  <div id="twin-result" role="status"></div>
+  <details class="chart-data"><summary>Formulas &amp; assumptions</summary>
+    <div id="twin-formulas" class="muted"></div></details>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+{% endblock %}

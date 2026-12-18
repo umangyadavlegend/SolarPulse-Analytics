@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Analytics &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Analytics</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#128202;</span>
+  <div><h1>Analytics</h1><p class="muted">KPIs, charts and report downloads from your verified readings only.</p></div>
+</header>
+<section class="card" id="analytics">
+  <div id="analytics-empty" class="muted">No verified readings yet. Import a file on the <a href="/import">Import page</a> to see analytics from your own data.</div>
+  <div id="analytics-body" hidden>
+    <div id="analytics-kpis" class="kpis"></div>
+    <div class="charts-grid">
+      <figure class="chart-card">
+        <figcaption id="chart-energy-title">Energy generation over time</figcaption>
+        <div id="chart" aria-label="Energy generation over time chart"></div>
+        <details class="chart-data"><summary>Data table</summary>
+          <div id="chart-energy-table"></div></details>
+      </figure>
+      <figure class="chart-card">
+        <figcaption id="chart-groups-title">Plant / location comparison</figcaption>
+        <div id="chart-groups" aria-label="Plant or location comparison chart"></div>
+        <details class="chart-data"><summary>Data table</summary>
+          <div id="chart-groups-table"></div></details>
+      </figure>
+      <figure class="chart-card">
+        <figcaption id="chart-scatter-title">Irradiance vs output</figcaption>
+        <div id="chart-scatter" aria-label="Irradiance versus output scatter chart"></div>
+        <details class="chart-data"><summary>Data table</summary>
+          <div id="chart-scatter-table"></div></details>
+      </figure>
+      <figure class="chart-card">
+        <figcaption id="chart-efficiency-title">Panel efficiency</figcaption>
+        <div id="chart-efficiency" aria-label="Panel efficiency chart"></div>
+        <details class="chart-data"><summary>Data table</summary>
+          <div id="chart-efficiency-table"></div></details>
+      </figure>
+    </div>
+    <div id="analytics-details"></div>
+    <div class="download-row">
+      <span class="muted">Download report:</span>
+      <span id="report-downloads"></span>
+    </div>
+    <div class="download-row">
+      <span class="muted">Download all my verified data:</span>
+      <span id="all-downloads"></span>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

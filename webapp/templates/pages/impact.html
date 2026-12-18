@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Carbon  Money &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Carbon  Money</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#127757;</span>
+  <div><h1>Carbon &amp; Money</h1><p class="muted">CO&#8322; avoided, trees, homes powered and &#8377; saved from your generation.</p></div>
+</header>
+<section class="card" id="impact">
+  <p class="muted">Your verified generation translated into CO&#8322;
+  avoided, trees equivalent, homes powered and &#8377; saved.
+  Conversion factors are stated assumptions &mdash; edit them to
+  match your tariff.</p>
+  <div id="impact-body" class="muted">Loading impact&hellip;</div>
+  <form id="impact-settings" class="prediction-form">
+    <div class="prediction-grid">
+      <label>Tariff (&#8377;/kWh)
+        <input type="number" id="impact-tariff" step="any"
+               min="0" max="100"></label>
+      <label>CO&#8322; factor (kg/kWh)
+        <input type="number" id="impact-co2" step="any"
+               min="0" max="5"></label>
+    </div>
+    <button id="impact-save-button" class="button button-small"
+      type="submit">Save settings</button>
+    <button id="impact-card-button" class="button button-small button-secondary"
+      type="button">&#127912; Download achievement card (PNG)</button>
+    <p id="impact-status" role="status" class="muted"></p>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+{% endblock %}

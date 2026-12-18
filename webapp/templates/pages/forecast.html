@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Weather Forecast &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
+  <span aria-hidden="true">/</span> <span aria-current="page">Weather Forecast</span>
+</nav>
+<header class="page-header">
+  <span class="page-icon" aria-hidden="true">&#127782;&#65039;</span>
+  <div><h1>Weather Forecast</h1><p class="muted">Tomorrow's weather for your plant cities, fed into your ML model.</p></div>
+</header>
+<section class="card" id="forecast">
+  <p class="muted">Tomorrow's Open-Meteo weather forecast for your
+  plant cities, fed into your own ML model for a generation estimate
+  with an uncertainty range.</p>
+  <form id="forecast-form" class="help-row">
+    <input type="text" id="forecast-city"
+           placeholder="City (blank = your plant cities)">
+    <button id="forecast-button" class="button" type="submit">
+      Get forecast</button>
+  </form>
+  <div id="forecast-body" class="muted">Loading forecast&hellip;</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='innovate.js') }}"></script>
+{% endblock %}

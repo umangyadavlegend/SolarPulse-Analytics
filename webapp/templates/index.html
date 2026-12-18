@@ -1,35 +1,74 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="hero">
-  <h1>Every kind of solar data, one verified import.</h1>
+  <p class="hero-eyebrow">&#9728;&#65039; SolarPulse Analytics</p>
+  <h1>Every kind of solar data,<br><span class="grad">one verified import.</span></h1>
   <p class="lead">Upload structured datasets, technical documents, PDFs and images.
-  SolarPulse detects and classifies each file, extracts what it honestly can,
-  shows you a validation report, and imports only the measurements you review
-  and confirm into your own account.</p>
-  <p>
+  SolarPulse first checks whether the data is really solar, extracts what it
+  honestly can, shows you a preview and validation report, and imports only
+  the measurements you review and confirm into your own account.</p>
+  <p class="hero-cta">
     <a class="button" href="{{ url_for('main.register') }}">Create your account</a>
     <a class="button button-secondary" href="{{ url_for('main.login') }}">Log in</a>
   </p>
 </section>
+
+<ul class="format-chips" aria-label="Supported formats">
+  <li>CSV</li><li>XLSX</li><li>XLS</li><li>JSON</li><li>XML</li><li>Parquet</li>
+  <li>TXT</li><li>TSV</li><li>Markdown</li><li>PDF</li><li>DOCX</li>
+  <li>JPG</li><li>PNG</li><li>WEBP</li>
+</ul>
+
 <section class="grid">
-  <article class="card"><h2>Universal import</h2>
-    <p>CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF, DOCX and
-    JPG/PNG/WEBP images, with content-based file-type detection.</p></article>
-  <article class="card"><h2>Honest classification</h2>
-    <p>Structured dataset, technical document, image-based document, panel
-    photograph, or unsupported &mdash; photographs and unverified OCR never
-    become measurements.</p></article>
-  <article class="card"><h2>Your data, your account</h2>
-    <p>Email-verified accounts, private imports, analytics and history.
-    Missing values stay missing &mdash; nothing is invented.</p></article>
+  <article class="card">
+    <span class="feature-icon" aria-hidden="true">&#11014;&#65039;</span>
+    <h2>Universal import</h2>
+    <p>Spreadsheets, structured files, text, documents and images &mdash; with
+    content-based file-type detection and fast bulk import for large files.</p>
+  </article>
+  <article class="card">
+    <span class="feature-icon" aria-hidden="true">&#9728;&#65039;</span>
+    <h2>Solar verification first</h2>
+    <p>Every upload is checked: is this actually solar data? Clearly solar
+    data proceeds, borderline data asks you to confirm, and non-solar files
+    are blocked before they can touch your analytics.</p>
+  </article>
+  <article class="card">
+    <span class="feature-icon" aria-hidden="true">&#129302;</span>
+    <h2>AI Assistant</h2>
+    <p>Ask about your verified data &mdash; best plant, total energy, trends and
+    anomalies &mdash; plus solar basics and site help. No invented numbers, ever.</p>
+  </article>
+  <article class="card">
+    <span class="feature-icon" aria-hidden="true">&#128202;</span>
+    <h2>Honest analytics</h2>
+    <p>KPIs and charts computed only from measurements you verified.
+    Photographs and unverified OCR never become measurements, and missing
+    values stay missing.</p>
+  </article>
+  <article class="card">
+    <span class="feature-icon" aria-hidden="true">&#11015;&#65039;</span>
+    <h2>Download in any format</h2>
+    <p>Export extracted or imported data as CSV, XLSX, JSON, XML, TSV,
+    Markdown, TXT or PDF &mdash; from the preview, per import, or all at once.</p>
+  </article>
+  <article class="card">
+    <span class="feature-icon" aria-hidden="true">&#128272;</span>
+    <h2>Your data, your account</h2>
+    <p>Real email-OTP registration and login, private per-user imports,
+    hashed passwords, and delete-anything control over your own data.</p>
+  </article>
 </section>
+
 <section class="card">
   <h2>How it works</h2>
   <ol class="steps">
     <li>Create an account and verify your email with a one-time code.</li>
-    <li>Upload a file; review the extraction preview and validation report.</li>
-    <li>Edit anything that needs correcting, then confirm the import.</li>
-    <li>See analytics computed only from your verified readings.</li>
+    <li>Choose a file &mdash; SolarPulse runs the solar check and extracts a preview.</li>
+    <li>Review the extracted content and validation report, edit if needed,
+    and tick &ldquo;Verified by you&rdquo;.</li>
+    <li>Confirm the import and explore analytics and AI insights from your
+    verified readings.</li>
   </ol>
 </section>
 {% endblock %}

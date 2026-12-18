@@ -4,11 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}SolarPulse Analytics{% endblock %}</title>
+<meta name="theme-color" content="#0b1226">
+<script src="{{ url_for('static', filename='theme.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
 </head>
 <body>
 <header class="site-header">
   <a class="brand" href="{{ url_for('main.index') }}">&#9728;&#65039; SolarPulse Analytics</a>
+  <button id="theme-toggle" class="theme-toggle" type="button"
+          aria-label="Switch to dark mode" aria-pressed="false" title="Dark mode">&#127769;</button>
   <button class="nav-toggle" type="button" aria-expanded="false"
           aria-controls="main-nav" aria-label="Open menu">&#9776;</button>
   <nav id="main-nav" aria-label="Main">

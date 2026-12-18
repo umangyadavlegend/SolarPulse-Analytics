@@ -877,6 +877,34 @@ class WebAppTestCase(unittest.TestCase):
 
 
 
+    def test_dark_mode_toggle_and_premium_landing(self):
+        # Theme toggle + early theme script on public and auth pages.
+        for path in ("/", "/faq", "/login", "/register"):
+            html = self.client.get(path).get_data(as_text=True)
+            self.assertIn('id="theme-toggle"', html, path)
+            self.assertIn("/static/theme.js", html, path)
+            ids = re.findall(r'id="([^"]+)"', html)
+            self.assertEqual(len(ids), len(set(ids)), path)
+        home = self.client.get("/").get_data(as_text=True)
+        for feature in ("Solar verification first", "AI Assistant",
+                        "Download in any format", "Universal import",
+                        "format-chips", "How it works"):
+            self.assertIn(feature, home)
+        self.assertNotIn('href="#"', home)
+        # Dark palette + toggle logic shipped.
+        css = self.client.get("/static/styles.css").get_data(as_text=True)
+        self.assertIn('[data-theme="dark"]', css)
+        self.assertIn("prefers-reduced-motion", css)
+        theme_js = self.client.get("/static/theme.js").get_data(as_text=True)
+        self.assertIn("solarpulse-theme", theme_js)
+        self.assertIn("prefers-color-scheme", theme_js)
+        self.assertIn("theme-toggle", theme_js)
+        # FAQ is an accordion now.
+        faq = self.client.get("/faq").get_data(as_text=True)
+        self.assertGreaterEqual(faq.count("<details"), 8)
+        self.assertIn("<summary>", faq)
+
+
 class BrevoMailerTestCase(unittest.TestCase):
     """Brevo HTTPS API mailer (Render free tier blocks SMTP ports)."""
 

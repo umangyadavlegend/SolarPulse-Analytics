@@ -4,47 +4,60 @@
 <section class="card faq">
   <h1>&#10067; Frequently asked questions</h1>
 
-  <h2>Which file formats can I import?</h2>
-  <p>CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF, DOCX
+  <details open>
+    <summary>Which file formats can I import?</summary>
+    <p>CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF, DOCX
   and images (JPG, JPEG, PNG, WEBP). The file type is detected from its
   content, not just its name.</p>
+  </details>
 
-  <h2>Why do I need an OTP code to register?</h2>
-  <p>It proves the email address is really yours. We email a 6-digit
+  <details>
+    <summary>Why do I need an OTP code to register?</summary>
+    <p>It proves the email address is really yours. We email a 6-digit
   code that expires in 10 minutes (max 5 attempts, resend once a
   minute). Check Spam/Promotions if you cannot see it. Accounts cannot
   log in until the email is verified &mdash; there is no fake or demo
   login.</p>
+  </details>
 
-  <h2>What happens when I upload a file?</h2>
-  <p>The file is extracted and classified, columns are mapped to the
+  <details>
+    <summary>What happens when I upload a file?</summary>
+    <p>The file is extracted and classified, columns are mapped to the
   solar schema (timestamp, irradiance, temperature, power, energy and
   more), and you see a preview with a validation report. Nothing is
   saved until you review it, tick the confirmation box and click
   <strong>Confirm import</strong>. For large files the preview shows
   the first 100 rows for editing, but confirming imports all rows.</p>
+  </details>
 
-  <h2>Why is a solar panel photograph not imported into analytics?</h2>
-  <p>A photograph alone cannot tell us actual electricity generation.
+  <details>
+    <summary>Why is a solar panel photograph not imported into analytics?</summary>
+    <p>A photograph alone cannot tell us actual electricity generation.
   Photos are kept for reference only. Documents or images that contain
   readable measurements can be imported after you review and confirm
   the extracted values &mdash; unverified OCR never becomes a real
   measurement automatically, and missing values are never invented.</p>
+  </details>
 
-  <h2>Can I download my extracted or imported data?</h2>
-  <p>Yes. From the extraction preview, from each import in Import
+  <details>
+    <summary>Can I download my extracted or imported data?</summary>
+    <p>Yes. From the extraction preview, from each import in Import
   history, and for all your verified data, you can download CSV, TSV,
   JSON, XML, Markdown, TXT, XLSX or PDF. Downloads are private to your
   account.</p>
+  </details>
 
-  <h2>How do I delete imported data?</h2>
-  <p>Each import in Import history has a Delete button that removes
+  <details>
+    <summary>How do I delete imported data?</summary>
+    <p>Each import in Import history has a Delete button that removes
   that import and its readings. The dashboard also has
   <strong>Delete all my imported data</strong> to erase everything.
   Deletion is permanent and cannot be undone; your account remains.</p>
+  </details>
 
-  <h2>What does the AI Assistant do?</h2>
-  <p>Ask it questions in the chat box or tap a suggested question:
+  <details>
+    <summary>What does the AI Assistant do?</summary>
+    <p>Ask it questions in the chat box or tap a suggested question:
   &ldquo;How much energy have I generated?&rdquo;, &ldquo;Which plant
   is best?&rdquo;, &ldquo;Any anomalies?&rdquo;, &ldquo;What is
   irradiance?&rdquo; or &ldquo;How do I delete an import?&rdquo;
@@ -52,31 +65,40 @@
   no numbers are invented, missing values stay missing, and your
   data is never mixed with anyone else's. The built-in assistant
   works without any external AI service.</p>
+  </details>
 
-  <h2>Why was my file blocked as &ldquo;not solar data&rdquo;?</h2>
-  <p>Before import, SolarPulse checks the extracted columns, units,
+  <details>
+    <summary>Why was my file blocked as &ldquo;not solar data&rdquo;?</summary>
+    <p>Before import, SolarPulse checks the extracted columns, units,
   terminology and values. Clearly solar data proceeds; possibly
   solar data asks you to confirm it really is solar; non-solar files
   are blocked so they cannot pollute your analytics. The verdict
   panel lists the reasons and any missing signals. Use
   <strong>Clear / remove file</strong> to discard a file and choose
   another.</p>
+  </details>
 
-  <h2>Who can see my data?</h2>
-  <p>Only you. Every import, reading, download and insight is checked
+  <details>
+    <summary>Who can see my data?</summary>
+    <p>Only you. Every import, reading, download and insight is checked
   against your signed-in account. Passwords are stored hashed, OTP
   codes are stored hashed and never shown by the site, and sessions
   can be invalidated by resetting your password.</p>
+  </details>
 
-  <h2>Why did the site take a long time to load once?</h2>
-  <p>Free hosting sleeps after inactivity, so the first request can
+  <details>
+    <summary>Why did the site take a long time to load once?</summary>
+    <p>Free hosting sleeps after inactivity, so the first request can
   take around 50 seconds to wake the service. After that, pages and
   large imports are fast: previews are paginated and confirming uses
   a bulk database insert.</p>
+  </details>
 
-  <h2>I forgot my password. What now?</h2>
-  <p>Use <a href="{{ url_for('main.forgot_password') }}">Forgot
+  <details>
+    <summary>I forgot my password. What now?</summary>
+    <p>Use <a href="{{ url_for('main.forgot_password') }}">Forgot
   password</a> to reset it with an emailed OTP, or change it from
   your Profile page if you are already signed in.</p>
+  </details>
 </section>
 {% endblock %}

@@ -660,6 +660,222 @@ class WebAppTestCase(unittest.TestCase):
         self.assertTrue(truncated)
         self.assertLess(len(long_clean), 1600)
 
+    # -- regression: solar PDF dataset must verify as solar ----------
+    def _solar_pdf_bytes(self, literal_br=False):
+        import fitz  # PyMuPDF is a production dependency
+        headers = ["Date", "Plant ID", "Location",
+                   "Irradiance\n(W/m²)", "Temp\n(°C)", "Humidity\n(%)",
+                   "Wind\n(km/h)", "Generated\n(kWh)",
+                   "Consumed\n(kWh)", "Efficiency\n(%)", "Status",
+                   "Loss\n(kWh)", "Revenue\n(Rs)"]
+        if literal_br:
+            headers = [h.replace("\n", "<br/>") for h in headers]
+        locations = ["Bhopal", "Chennai", "Lucknow", "Jaipur", "Delhi",
+                     "Pune", "Indore", "Surat", "Nagpur", "Patna"]
+        doc = fitz.open()
+        page = doc.new_page(width=1190, height=842)
+        y = 40
+        page.insert_text((40, y), "SolarPlus Analytics - 50-Row Dataset",
+                         fontsize=16)
+        y += 24
+        page.insert_text(
+            (40, y),
+            "Realistic simulated solar energy data | 5 days x 10 plants",
+            fontsize=10)
+        y += 18
+        page.insert_text(
+            (40, y),
+            "Columns: Date, Plant_ID, Location, Solar_Irradiance, "
+            "Temperature, Humidity, Wind_Speed, Energy_Generated, "
+            "Panel_Efficiency, Energy_Loss, Revenue.", fontsize=9)
+        y += 26
+        widths = [70, 60, 80, 95, 70, 80, 80, 95, 95, 85, 60, 80, 90]
+
+        def draw(cells, top, height):
+            x = 40
+            for cell, width in zip(cells, widths):
+                page.draw_rect(fitz.Rect(x, top, x + width, top + height))
+                for i, line in enumerate(str(cell).split("\n")):
+                    page.insert_text((x + 3, top + 11 + i * 10), line,
+                                     fontsize=8)
+                x += width
+            return top + height
+
+        y = draw(headers, y, 26)
+        for day in range(1, 6):
+            for plant in range(1, 11):
+                row = [f"2024-01-0{day}", f"SP{plant:03d}",
+                       locations[plant - 1], "408.1", "15.1", "66.6",
+                       "11.3", "7,428.72", "6,000.00", "18.2",
+                       "Active", "200.00", "15,000.00"]
+                y = draw(row, y, 13)
+        return doc.tobytes()
+
+    def test_solar_pdf_dataset_verifies_and_imports(self):
+        self.login_user(self.client)
+        for literal_br in (False, True):
+            preview = self.upload_csv(
+                self.client, self._solar_pdf_bytes(literal_br),
+                "SolarPlus_Analytics_Dataset_50_Rows (2).pdf")
+            self.assertEqual(preview["total_rows"], 50, preview)
+            self.assertEqual(preview["solar"]["verdict"], "solar",
+                             preview["solar"])
+            self.assertGreaterEqual(preview["solar"]["score"], 80)
+            self.assertTrue(preview["importable"])
+            mapping = preview["suggested_mapping"]
+            self.assertIn("irradiance_w_m2", mapping.values())
+            self.assertIn("energy_kwh", mapping.values())
+            self.assertIn("panel_efficiency_pct", mapping.values())
+            self.assertNotIn("<br", " ".join(preview["columns"]))
+            response = self.confirm(self.client, preview["pending_id"])
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.get_json()["rows_imported"], 50)
+            self.assertTrue(response.get_json()["verified"])
+        analytics = self.client.get("/api/analytics").get_json()
+        self.assertEqual(analytics["summary"]["row_count"], 100)
+        self.assertAlmostEqual(
+            analytics["summary"]["fields"]["energy_kwh"]["mean"],
+            7428.72, places=2)
+        # Wind was km/h in the header, stored as m/s.
+        self.assertAlmostEqual(
+            analytics["summary"]["fields"]["wind_speed_ms"]["mean"],
+            11.3 / 3.6, places=3)
+
+    def test_header_normalisation_and_solar_scoring(self):
+        from solarpulse.classification import solar_relevance
+        from solarpulse.standardization import clean_header, suggest_mapping
+        self.assertEqual(clean_header("Irradiance<br/>(W/m²)"),
+                         "Irradiance (W/m²)")
+        cols = ["Date", "Plant ID", "Location", "Irradiance<br/>(W/m²)",
+                "Temp<br/>(°C)", "Humidity<br/>(%)", "Wind<br/>(km/h)",
+                "Generated<br/>(kWh)", "Consumed<br/>(kWh)",
+                "Efficiency<br/>(%)", "Status", "Loss<br/>(kWh)",
+                "Revenue<br/>(₹)"]
+        mapping = suggest_mapping(cols)
+        self.assertEqual(mapping["Irradiance<br/>(W/m²)"],
+                         "irradiance_w_m2")
+        self.assertEqual(mapping["Generated<br/>(kWh)"], "energy_kwh")
+        self.assertNotIn("Consumed<br/>(kWh)", mapping)
+        row = dict(zip(cols, ["2024-01-05", "SP008", "Bhopal", "408.1",
+                              "15.1", "66.6", "11.3", "7428.72", "6000",
+                              "18.2", "Active", "200", "15000"]))
+        # Even with almost no text evidence, the columns alone verify.
+        result = solar_relevance("pdf", [row] * 50, "irradiance")
+        self.assertEqual(result["verdict"], "solar")
+        self.assertGreaterEqual(result["score"], 80)
+        # Non-solar and unrelated content stay blocked.
+        employee = [{"employee": "Asha", "department": "HR",
+                     "salary": "50000", "date": "2026-01-01"}]
+        self.assertEqual(
+            solar_relevance("csv", employee, "")["verdict"], "not_solar")
+        self.assertEqual(
+            solar_relevance("txt", [], "A note about cooking rice.")
+            ["verdict"], "not_solar")
+
+    def test_ai_assistant_data_and_domain_answers(self):
+        self.login_user(self.client)
+        token = self.csrf_cookie(self.client)
+
+        def ask(question):
+            r = self.client.post(
+                "/api/help", json={"question": question},
+                headers={"X-CSRF-Token": token})
+            self.assertEqual(r.status_code, 200, r.data)
+            return r.get_json()
+
+        # No data yet: honest, no invented numbers.
+        data = ask("How much energy have I generated?")
+        self.assertIn("no verified data", data["answer"])
+        self.assertEqual(data["source"], "built-in")
+        self.assertTrue(data["suggestions"])
+        # Domain + site help work without any data/key.
+        self.assertIn("W/m²", ask("What is irradiance?")["answer"])
+        self.assertIn("kWh", ask("kW vs kWh?")["answer"])
+        self.assertIn("Delete", ask("How do I delete an import?")
+                      ["answer"])
+        self.assertIn("CSV", ask("How do I download my data?")
+                      ["answer"])
+
+        preview = self.upload_csv(
+            self.client, self._solar_pdf_bytes(),
+            "SolarPlus_Analytics_Dataset_50_Rows.pdf")
+        self.assertEqual(
+            self.confirm(self.client, preview["pending_id"]).status_code,
+            200)
+        total = ask("How much energy have I generated?")
+        self.assertIn("371,436", total["answer"])  # 50 x 7,428.72
+        best = ask("Which plant is best?")
+        self.assertIn("SP001", best["answer"])
+        self.assertIn("Bhopal", ask("Which location is best?")["answer"])
+        self.assertIn("outlier", ask("Any anomalies in my data?")
+                      ["answer"])
+        self.assertIn("50 verified", ask("Summarize my data")["answer"])
+        # Auth required.
+        anon = self.app.test_client()
+        # Blocked before answering (CSRF/auth): never a 200 answer.
+        self.assertIn(anon.post(
+            "/api/help", json={"question": "hi"}).status_code,
+            (400, 401))
+
+    def test_all_buttons_and_controls_wired(self):
+        # Public pages and CTAs.
+        for path in ("/", "/faq", "/login", "/register",
+                     "/forgot-password"):
+            self.assertEqual(self.client.get(path).status_code, 200, path)
+        home = self.client.get("/").get_data(as_text=True)
+        for href in ("/register", "/login", "/faq"):
+            self.assertIn(f'href="{href}"', home)
+        self.assertNotIn('href="#"', home)
+
+        self.login_user(self.client)
+        dashboard = self.client.get("/dashboard").get_data(as_text=True)
+        self.assertNotIn('href="#"', dashboard)
+        # No duplicate ids (duplicate analytics/history ids previously
+        # broke loadAnalytics/loadHistory and the delete zone).
+        ids = re.findall(r'id="([^"]+)"', dashboard)
+        self.assertEqual(len(ids), len(set(ids)),
+                         [i for i in ids if ids.count(i) > 1])
+        for element_id in (
+                "file-input", "drop-zone", "analyse-button",
+                "remove-file-button", "clear-preview-button",
+                "confirm-checkbox", "solar-ack-checkbox",
+                "confirm-button", "verified-badge", "preview-downloads",
+                "analytics-body", "all-downloads", "insights",
+                "insights-refresh-button", "help-question",
+                "help-button", "help-clear-button", "help-suggestions",
+                "help-chat", "history-body", "delete-all-button",
+                "main-nav"):
+            self.assertIn(f'id="{element_id}"', dashboard, element_id)
+        # Confirm starts disabled until verified.
+        self.assertRegex(dashboard,
+                         r'id="confirm-button"[^>]*disabled')
+        # Nav targets exist.
+        for href in ("/dashboard", "/dashboard#import",
+                     "/dashboard#analytics", "/dashboard#ai-assistant",
+                     "/dashboard#history", "/faq", "/profile"):
+            self.assertIn(f'href="{href}"', dashboard, href)
+        # JS handlers reference the same ids.
+        js = self.client.get("/static/app.js").get_data(as_text=True)
+        for element_id in ("analyse-button", "remove-file-button",
+                           "clear-preview-button", "confirm-button",
+                           "delete-all-button", "help-button",
+                           "help-clear-button",
+                           "insights-refresh-button", "analytics-body",
+                           "history-body"):
+            self.assertIn(element_id, js, element_id)
+        nav_js = self.client.get("/static/nav.js").get_data(as_text=True)
+        self.assertIn("nav-toggle", nav_js)
+        # Profile controls.
+        profile = self.client.get("/profile").get_data(as_text=True)
+        self.assertIn("Save name", profile)
+        self.assertIn("Change password", profile)
+        # Logout works.
+        token = self.csrf_cookie(self.client)
+        r = self.client.post("/logout", data={"csrf_token": token})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(self.client.get("/api/me").status_code, 401)
+
+
 
 class BrevoMailerTestCase(unittest.TestCase):
     """Brevo HTTPS API mailer (Render free tier blocks SMTP ports)."""

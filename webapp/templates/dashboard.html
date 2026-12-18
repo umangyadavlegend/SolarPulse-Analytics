@@ -59,7 +59,7 @@
     </label>
     <p id="verified-badge" class="verified-badge" hidden>
       &#9989; Verified by you &mdash; ready to import.</p>
-    <button id="confirm-button" class="button" type="button">Confirm import</button>
+    <button id="confirm-button" class="button" type="button" disabled>Confirm import</button>
     <button id="clear-preview-button" class="button button-secondary"
       type="button">&#10005; Clear / remove file</button>
   </div>
@@ -68,7 +68,7 @@
 <section class="card" id="analytics">
   <h2>&#128202; Your analytics</h2>
   <div id="analytics-empty" class="muted">No verified readings yet. Import a file above to see analytics from your own data.</div>
-  <div id="analytics" hidden>
+  <div id="analytics-body" hidden>
     <div id="analytics-kpis" class="kpis"></div>
     <div id="chart" aria-label="Power output chart"></div>
     <div id="analytics-details"></div>
@@ -81,23 +81,31 @@
 
 <section class="card" id="ai-assistant">
   <h2>&#129302; AI Assistant &mdash; Smart Insights</h2>
-  <p class="muted">Generated only from your verified imported data.
-  Missing values are never invented.</p>
+  <p class="muted">Built-in AI assistant. Insights and answers come
+  only from your verified imported data &mdash; missing values are
+  never invented.</p>
+  <button id="insights-refresh-button" class="button button-small button-secondary"
+    type="button">&#8635; Refresh insights</button>
   <div id="insights" class="muted">Loading insights&hellip;</div>
   <div class="help-box">
-    <label for="help-question">Ask about using SolarPulse</label>
+    <label for="help-question">Ask the AI Assistant about your data,
+    solar basics, or using SolarPulse</label>
+    <div id="help-suggestions" class="help-suggestions"></div>
+    <div id="help-chat" class="help-chat" aria-live="polite"></div>
     <div class="help-row">
       <input type="text" id="help-question"
-             placeholder="e.g. How do I delete an import?">
-      <button id="help-button" class="button button-secondary" type="button">Ask</button>
+             placeholder="e.g. Which plant is best?">
+      <button id="help-button" class="button" type="button">Ask</button>
+      <button id="help-clear-button" class="button button-secondary"
+        type="button">Clear chat</button>
     </div>
-    <p id="help-answer" role="status"></p>
+    <p id="help-answer" role="status" class="muted"></p>
   </div>
 </section>
 
 <section class="card" id="history">
   <h2>&#128337; Import history</h2>
-  <div id="history" class="muted">Loading&hellip;</div>
+  <div id="history-body" class="muted">Loading&hellip;</div>
   <div class="danger-zone">
     <h3>Delete my data</h3>
     <p class="muted">Erase every import and reading in your account.

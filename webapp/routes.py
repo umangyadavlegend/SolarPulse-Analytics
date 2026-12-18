@@ -23,7 +23,7 @@ from solarpulse.standardization import CANONICAL_SCHEMA
 from . import db as dbmod
 from .exporter import clean_extracted_text, export_rows, normalise_format
 from .exporter import safe_filename
-from .insights import answer_help, build_insights, maybe_llm_summary
+from .insights import answer_question, build_insights, maybe_llm_summary
 from .mailer import EmailNotConfigured, EmailSendFailed
 from .security import (hash_otp, hash_password, hash_token, new_otp_code,
                        new_session_token, password_problem, valid_email,
@@ -593,7 +593,7 @@ def api_upload():
             validation_json=json.dumps(result.validation.to_dict()),
             warnings_json=json.dumps(result.warnings),
             errors_json=json.dumps(result.errors),
-            text_preview=result.text[:4000],
+            text_preview=result.text[:20000],
             created_at=now, expires_at=now + timedelta(hours=2)))
     solar = solar_relevance(
         result.detection.detected_format, result.rows, result.text,
@@ -677,7 +677,17 @@ def api_confirm_import(pending_id: str):
                                  "Please upload the file again."), 410
         category = FileCategory(pending["category"])
         original_rows = json.loads(pending["rows_json"])
-        mapping = json.loads(pending["mapping_json"])
+        # Recompute the column mapping from the stored rows rather
+        # than trusting the stored copy, so header-normalisation
+        # improvements apply to previews created before a deploy.
+        from solarpulse.standardization import suggest_mapping
+        _cols = []
+        for _row in original_rows:
+            for _k in _row:
+                if _k not in _cols:
+                    _cols.append(_k)
+        mapping = suggest_mapping(_cols) or json.loads(
+            pending["mapping_json"])
         # Solar-or-not gate, enforced server-side (not just in the UI).
         # Recomputed deterministically from the stored preview so no
         # schema migration is needed and it cannot be spoofed.
@@ -982,8 +992,21 @@ def api_insights():
 @bp.route("/api/help", methods=["POST"])
 @login_required_api
 def api_help():
+    """AI Assistant chat: answers from the user's own verified data,
+    site help and solar basics. Built-in engine by default; an LLM
+    key, if configured, only rephrases aggregate stats (see
+    /api/insights) and is never claimed when not used."""
+    if _rate_limited(f"help:{g.user['id']}", 60, 600):
+        return jsonify(error="Too many questions. Please wait a "
+                             "minute and try again."), 429
     payload = request.get_json(silent=True) or {}
     question = str(payload.get("question", ""))[:500]
     if not question.strip():
         return jsonify(error="Please type a question."), 400
-    return jsonify(answer=answer_help(question))
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    result = answer_question(question, rows)
+    result["assistant"] = "Built-in AI assistant"
+    result["note"] = ("Answers use only your verified imported data; "
+                      "missing values are never invented.")
+    return jsonify(result)

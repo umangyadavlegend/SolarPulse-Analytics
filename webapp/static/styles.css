@@ -148,3 +148,14 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 .solar-possibly_solar { border-left-color: var(--accent); background: #fffbeb; }
 .solar-not_solar { border-left-color: var(--err); background: #fef2f2; }
 .verified-badge { color: var(--ok); font-weight: 700; }
+
+/* AI Assistant chat */
+.help-suggestions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
+.help-chip { margin-right: 0; border-radius: 999px; }
+.help-chat { display: flex; flex-direction: column; gap: 0.5rem;
+  max-height: 22rem; overflow-y: auto; margin: 0.6rem 0; }
+.chat-bubble { border: 1px solid var(--border); border-radius: 0.6rem;
+  padding: 0.55rem 0.8rem; white-space: pre-wrap; max-width: 92%; }
+.chat-user { align-self: flex-end; background: #fffbeb; }
+.chat-assistant { align-self: flex-start; background: var(--surface-2); }
+#insights-refresh-button { margin-bottom: 0.5rem; }

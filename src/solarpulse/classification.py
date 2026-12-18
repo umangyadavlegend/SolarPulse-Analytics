@@ -6,11 +6,12 @@ documents/images) may feed analytics and ML. A photograph of a panel is
 """
 from __future__ import annotations
 
+import html
 import re
 from typing import Any
 
 from .models import FileCategory
-from .standardization import suggest_mapping
+from .standardization import clean_header, suggest_mapping
 
 SOLAR_KEYWORDS = {
     "solar", "photovoltaic", "pv", "irradiance", "panel", "module",
@@ -119,11 +120,19 @@ _FIELD_LABELS = {
     "cloud_cover_pct": "cloud cover (%)",
     "timestamp": "timestamp/date",
 }
-# Unambiguous solar terminology (word-boundary matched).
+# Unambiguous solar terminology (word-boundary matched on a
+# normalised haystack where markup/underscores/camel-case compounds
+# like "SolarPlus" or "Solar_Irradiance" have been split apart).
 _STRONG_TERMS = ["solar", "photovoltaic", "pv", "panel", "inverter",
                  "irradiance", "kwh", "ghi", "mppt", "monocrystalline",
                  "polycrystalline", "sunlight", "module efficiency",
-                 "solar plant", "solar panel"]
+                 "solar plant", "solar panel", "solar energy",
+                 "energy generated", "panel efficiency", "w m2"]
+# Column names that, together, describe a solar plant dataset even
+# when individual measurement columns use local names.
+_CONTEXT_COLUMNS = ["plant", "plant id", "location", "site", "generated",
+                    "consumed", "loss", "revenue", "efficiency",
+                    "status", "capacity", "inverter", "module"]
 # Signals that point at a clearly different domain.
 _NON_SOLAR_TERMS = ["recipe", "ingredient", "employee", "salary",
                     "department", "student", "marks", "invoice",
@@ -131,13 +140,19 @@ _NON_SOLAR_TERMS = ["recipe", "ingredient", "employee", "salary",
                     "attendance", "inventory", "product price"]
 
 
+def _normalise_text(text: str) -> str:
+    """Lowercase, strip HTML/entities, split compounds for term search."""
+    text = html.unescape(text or "")
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text)   # SolarPlus -> Solar Plus
+    text = text.lower().replace("²", "2")
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _term_hits(terms: list[str], haystack: str) -> list[str]:
-    hits = []
-    for term in terms:
-        if re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])",
-                     haystack):
-            hits.append(term)
-    return hits
+    padded = f" {_normalise_text(haystack)} "
+    return [term for term in terms if f" {term} " in padded]
 
 
 def solar_relevance(
@@ -183,21 +198,39 @@ def solar_relevance(
         score += 5
         reasons.append("Has a timestamp/date column for time-series readings.")
 
-    # 2. Solar terminology in extracted text and unmapped columns
-    #    (mapped columns are not double-counted; the filename is not
-    #    evidence and is deliberately ignored).
-    unmapped = [c for c in columns if c not in mapping]
-    haystack = (" ".join(unmapped) + "\n" + (text or "")[:20000]).lower()
+    # 2. Solar terminology in ALL extracted columns (headers cleaned
+    #    of <br/>/units first) and the full extracted text. Document
+    #    tables (PDF/DOCX) often carry their evidence in the title,
+    #    column list and units, so all of it counts; only the filename
+    #    is ignored, as it is not evidence.
+    haystack = (" ".join(clean_header(c) for c in columns)
+                + "\n" + (text or "")[:50000])
     term_hits = _term_hits(_STRONG_TERMS, haystack)
     if term_hits:
-        # Documents/images have no columns, so terminology carries
-        # more weight there than in a spreadsheet.
+        # Documents/images may have no mapped columns, so terminology
+        # carries more weight there than in a spreadsheet.
         per_term = 8 if rows else 12
-        score += min(36 if rows else 60, per_term * len(term_hits))
+        score += min(40 if rows else 60, per_term * len(term_hits))
         reasons.append("Solar terminology found: "
                        + ", ".join(term_hits[:8]) + ".")
 
-    # 3. Actual numeric values in mapped measurement columns.
+    # 2b. Solar-plant context columns together (Plant ID, Location,
+    #     Generated, Consumed, Loss, Revenue, Efficiency, Status…).
+    column_text = _normalise_text(
+        " ".join(clean_header(c) for c in columns))
+    context_hits = [c for c in _CONTEXT_COLUMNS
+                    if f" {c} " in f" {column_text} "]
+    if len(context_hits) >= 3:
+        score += min(20, 4 * len(context_hits))
+        reasons.append(
+            "Solar-plant dataset columns found: "
+            + ", ".join(context_hits[:8]) + ".")
+
+    # 3. Actual numeric values: in mapped measurement columns, and
+    #    overall numeric density (document tables carry many numeric
+    #    cells in unmapped columns like Consumed/Loss/Revenue too).
+    #    Density only counts when some solar signal already exists,
+    #    so a salary spreadsheet cannot score on numbers alone.
     numeric_cells = 0
     checked_cells = 0
     numeric_cols = [c for c, f in mapping.items() if f != "timestamp"]
@@ -207,8 +240,9 @@ def solar_relevance(
             value = row.get(col)
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 numeric_cells += 1
-            elif value is not None and re.search(
-                    r"-?\d+(?:\.\d+)?", str(value)):
+            elif value is not None and re.fullmatch(
+                    r"-?[\d,]+(?:\.\d+)?\s*[A-Za-z°/%²]{0,6}",
+                    str(value).strip()):
                 numeric_cells += 1
     if checked_cells and numeric_cells:
         ratio = numeric_cells / checked_cells
@@ -216,11 +250,29 @@ def solar_relevance(
         reasons.append(
             f"{numeric_cells} numeric measurement value(s) present in "
             "the extracted rows.")
+    if rows and (strong or term_hits or len(context_hits) >= 3):
+        total_cells = numeric_all = 0
+        for row in rows[:200]:
+            for value in row.values():
+                if value in (None, ""):
+                    continue
+                total_cells += 1
+                if isinstance(value, (int, float)) and not isinstance(
+                        value, bool):
+                    numeric_all += 1
+                elif re.fullmatch(r"-?[\d,]+(?:\.\d+)?",
+                                  str(value).strip()):
+                    numeric_all += 1
+        if total_cells and numeric_all / total_cells >= 0.4:
+            score += 10
+            reasons.append(
+                f"{len(rows)} extracted row(s) with dense numeric "
+                "readings, as expected for a measurement dataset.")
 
     # 4. Clearly non-solar domain signals pull the score down.
     non_solar_hits = _term_hits(
         _NON_SOLAR_TERMS,
-        (" ".join(columns) + "\n" + (text or "")[:5000]).lower())
+        " ".join(columns) + "\n" + (text or "")[:5000])
     if non_solar_hits and not strong:
         score -= min(30, 15 * len(non_solar_hits))
         reasons.append("Non-solar terminology found: "

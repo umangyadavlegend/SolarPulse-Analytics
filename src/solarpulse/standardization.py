@@ -6,6 +6,7 @@ never invents values: blanks stay ``None`` and unparseable numbers stay
 """
 from __future__ import annotations
 
+import html
 import re
 from datetime import datetime
 from typing import Any
@@ -35,18 +36,41 @@ _ALIASES: dict[str, list[str]] = {
     "temperature_c": ["temperature", "temp", "ambient temperature", "module temperature",
                       "temperature c", "temp c", "air temperature"],
     "humidity_pct": ["humidity", "relative humidity", "humidity pct", "rh"],
-    "wind_speed_ms": ["wind speed", "wind", "wind speed ms", "windspeed"],
+    "wind_speed_ms": ["wind speed", "wind", "wind speed ms", "windspeed",
+                      "wind km h", "wind speed km h"],
     "voltage_v": ["voltage", "volt", "volts", "dc voltage", "vmp", "voc"],
     "current_a": ["current", "amps", "ampere", "dc current", "imp", "isc"],
-    "power_w": ["power", "power output", "output power", "watts", "power w", "generated power", "pv power"],
-    "energy_kwh": ["energy", "energy kwh", "generated energy", "yield", "kwh", "energy generated"],
-    "panel_efficiency_pct": ["efficiency", "panel efficiency", "module efficiency"],
+    "power_w": ["power", "power output", "output power", "watts", "power w",
+                "generated power", "pv power", "power kw", "output kw",
+                "ac power", "dc power", "generation power"],
+    "energy_kwh": ["energy", "energy kwh", "generated energy", "yield", "kwh",
+                   "energy generated", "generated", "generation",
+                   "energy output", "output kwh", "generated kwh",
+                   "total generated", "solar generated", "energy generation",
+                   "generation kwh", "produced", "energy produced"],
+    "panel_efficiency_pct": ["efficiency", "panel efficiency",
+                             "module efficiency", "plant efficiency",
+                             "system efficiency", "efficiency pct"],
     "cloud_cover_pct": ["cloud cover", "cloudiness", "cloud"],
 }
 
 
+def clean_header(name: Any) -> str:
+    """Human-readable header: strip HTML (<br/> etc.), entities, excess space.
+
+    PDF/DOCX tables exported from HTML often carry literal markup in
+    header cells, e.g. ``Irradiance<br/>(W/m²)``. That markup must not
+    defeat column mapping or leak into the preview.
+    """
+    text = html.unescape(str(name if name is not None else ""))
+    text = re.sub(r"<\s*br\s*/?\s*>", " ", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = text.replace("\u00a0", " ")
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _normalise(name: str) -> str:
-    name = str(name).lower()
+    name = clean_header(name).lower()
     name = name.replace("²", "2").replace("°", " ")
     name = re.sub(r"\(.*?\)|\[.*?\]", " ", name)          # drop "(W/m2)" style units
     name = re.sub(r"[^a-z0-9]+", " ", name)
@@ -61,15 +85,57 @@ for _field, _names in _ALIASES.items():
 
 
 def suggest_mapping(columns: list[str]) -> dict[str, str]:
-    """Suggest {source_column: canonical_field} for recognised columns."""
+    """Suggest {source_column: canonical_field} for recognised columns.
+
+    Exact alias match first; then a whole-phrase containment match so
+    document headers like ``Solar Irradiance (W/m²)``, ``Generated
+    (kWh)`` or ``Panel Efficiency %`` still map. Longest alias wins,
+    and each canonical field is claimed at most once (so a later
+    ``Consumed (kWh)`` never steals energy from ``Generated (kWh)``).
+    """
     mapping: dict[str, str] = {}
     used: set[str] = set()
+    normalised = {col: _normalise(col) for col in columns}
     for col in columns:
-        field = _ALIAS_LOOKUP.get(_normalise(col))
+        field = _ALIAS_LOOKUP.get(normalised[col])
         if field and field not in used:
             mapping[col] = field
             used.add(field)
+    for col in columns:
+        if col in mapping:
+            continue
+        norm = f" {normalised[col]} "
+        best: tuple[int, str] | None = None
+        for alias, field in _ALIAS_LOOKUP.items():
+            if field in used or len(alias) < 3:
+                continue
+            if f" {alias} " in norm and (best is None
+                                         or len(alias) > best[0]):
+                best = (len(alias), field)
+        if best is not None:
+            mapping[col] = best[1]
+            used.add(best[1])
     return mapping
+
+
+def _unit_factor(column: str, field: str) -> float:
+    """Conversion into the canonical unit, from the header's own unit.
+
+    Only unambiguous header units convert (km/h -> m/s, kW -> W,
+    MWh -> kWh, Wh -> kWh); anything else is taken as already
+    canonical. Values themselves are never invented or rescaled
+    without the header saying so.
+    """
+    header = clean_header(column).lower().replace(" ", "")
+    if field == "wind_speed_ms" and ("km/h" in header or "kmh" in header):
+        return 1.0 / 3.6
+    if field == "power_w" and "kw" in header:
+        return 1000.0
+    if field == "energy_kwh" and "mwh" in header:
+        return 1000.0
+    if field == "energy_kwh" and re.search(r"(?<![km])wh(?![a-z])", header):
+        return 0.001
+    return 1.0
 
 
 def parse_number(value: Any) -> float | None:
@@ -141,7 +207,10 @@ def standardise_rows(
             if field == "timestamp":
                 new[field] = parse_timestamp(value)
             elif field in NUMERIC_FIELDS:
-                new[field] = parse_number(value)
+                number = parse_number(value)
+                if number is not None:
+                    number = number * _unit_factor(key, field)
+                new[field] = number
             elif field:
                 new[field] = value
             else:

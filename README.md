@@ -67,12 +67,21 @@ Every user sees only their own imports, readings, analytics and history.
   enforced.
 - **Download anywhere**: extracted preview, each import, or all
   verified data as CSV, TSV, JSON, XML, Markdown, TXT, XLSX or PDF.
-- **AI Assistant / Smart Insights**: peak power, best/lowest plant or
-  location, trends, outliers and data-quality warnings computed only
-  from your verified readings, plus a help box for site questions.
-  Optionally set `OPENAI_API_KEY` or `GEMINI_API_KEY` for an AI
-  summary of aggregate statistics (never raw rows); it works fully
-  without a key.
+- **Solar-or-not check first**: every upload is scored with reasons
+  (recognised columns after header/unit normalisation — including
+  PDF/DOCX tables with `<br/>` markup in headers — solar terminology,
+  plant-dataset context columns and numeric density). Clearly solar
+  proceeds, possibly-solar needs explicit user acknowledgement, and
+  non-solar files are blocked server-side from analytics.
+- **AI Assistant / Smart Insights**: chat-style assistant with
+  suggested questions. It answers from your verified readings only
+  (totals, averages, best/worst plant or location, peak, trend,
+  anomalies, summaries), explains solar basics (irradiance,
+  efficiency, kW vs kWh) and helps with site tasks (import, verify,
+  download, delete, profile, OTP). The built-in engine needs no API
+  key and is labelled as such; optionally set `OPENAI_API_KEY` or
+  `GEMINI_API_KEY` for an AI summary of aggregate statistics (never
+  raw rows), with safe fallback.
 - **Expressive menu** (Home, Import, Analytics, AI Assistant,
   History, FAQs, Profile with avatar), a public **/faq** page and a
   **/profile** page (edit display name, change password).

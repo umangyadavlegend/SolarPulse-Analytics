@@ -34,6 +34,65 @@ def _rows_from_tables(tables: list[list[list[str]]]) -> list[dict[str, Any]]:
     return rows
 
 
+_DATE_CELL = re.compile(
+    r"^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$"
+    r"|^\d{1,2}/\d{1,2}/\d{4}(?:\s+\d{1,2}:\d{2})?$")
+_UNIT_CELL = re.compile(r"^\(.*\)$")
+
+
+def _rows_from_text_lines(text: str) -> list[dict[str, Any]]:
+    """Reconstruct a table from PDF plain text when no ruled table
+    was detected (borderless tables): PyMuPDF emits one cell per
+    line, so find a header block (starting at a Date/Timestamp cell,
+    unit lines like ``(W/m²)`` merged into the previous header)
+    followed by date-led data rows chunked by the header width.
+    Returns [] unless the pattern is clear — never guesses rows.
+    """
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    for start, line in enumerate(lines):
+        if line.lower() not in ("date", "timestamp", "datetime"):
+            continue
+        headers: list[str] = []
+        index = start
+        while index < len(lines) and not _DATE_CELL.match(lines[index]):
+            cell = lines[index]
+            if _UNIT_CELL.match(cell) and headers:
+                headers[-1] = f"{headers[-1]} {cell}"
+            elif len(cell) <= 40:
+                headers.append(cell)
+            else:
+                break
+            index += 1
+            if len(headers) > 30:
+                break
+        if len(headers) < 3 or index >= len(lines):
+            continue
+        width = len(headers)
+        data_lines = lines[index:]
+        # Drop repeated header blocks between pages.
+        rows: list[dict[str, Any]] = []
+        pos = 0
+        while pos + width <= len(data_lines):
+            chunk = data_lines[pos:pos + width]
+            if chunk[0].lower() in ("date", "timestamp", "datetime"):
+                # Skip a repeated header block (headers + unit lines).
+                pos += 1
+                skipped = 1
+                while pos < len(data_lines) and skipped < width + 10 \
+                        and not _DATE_CELL.match(data_lines[pos]):
+                    pos += 1
+                    skipped += 1
+                continue
+            if not _DATE_CELL.match(chunk[0]):
+                break
+            rows.append(dict(zip(headers, chunk)))
+            pos += width
+        if rows:
+            return table_to_rows([headers] + [[str(r[h]) for h in headers]
+                                              for r in rows])
+    return []
+
+
 # --------------------------------------------------------------------- PDF
 def _pdf_stdlib(data: bytes) -> dict[str, Any] | None:
     """Best-effort PDF text extraction with only the standard library.
@@ -121,7 +180,8 @@ def extract_pdf(data: bytes) -> dict[str, Any]:
                 "No embedded text found — this may be a scanned PDF. "
                 "OCR of scanned PDFs is not built in; export pages as "
                 "images and use the image import instead."]
-            return _base(text, _rows_from_tables(tables), tables, warnings,
+            rows = _rows_from_tables(tables) or _rows_from_text_lines(text)
+            return _base(text, rows, tables, warnings,
                          metadata={"pages": len(pages), "engine": "PyMuPDF"})
         except Exception as exc:
             return _base(errors=[f"Could not read PDF (corrupted?): {exc}"])
@@ -142,7 +202,8 @@ def extract_pdf(data: bytes) -> dict[str, Any]:
                         if len(cleaned) >= 2:
                             tables.append(cleaned)
             text = "\n\n".join(pages)
-            return _base(text, _rows_from_tables(tables), tables,
+            rows = _rows_from_tables(tables) or _rows_from_text_lines(text)
+            return _base(text, rows, tables,
                          metadata={"pages": len(pages), "engine": "pdfplumber"})
         except Exception as exc:
             msg = str(exc)

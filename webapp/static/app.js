@@ -95,6 +95,8 @@ async function clearChosenFile() {
 
 async function uploadFile(file) {
   const status = document.getElementById("upload-status");
+  const analyse = document.getElementById("analyse-button");
+  if (analyse) { analyse.disabled = true; analyse.textContent = "⏳ Analysing..."; }
   setStep(2);
   status.textContent = "⏳ Analysing whether " + file.name +
     " is solar data and extracting a preview ...";
@@ -109,6 +111,8 @@ async function uploadFile(file) {
     // Keep the chosen-file bar so the user can retry or Remove.
     status.textContent = "❌ " + err.message;
     setStep(1);
+  } finally {
+    if (analyse) { analyse.disabled = false; analyse.textContent = "Analyse file"; }
   }
 }
 
@@ -338,7 +342,7 @@ async function loadAnalytics() {
   try {
     const data = await api("/api/analytics");
     const empty = document.getElementById("analytics-empty");
-    const box = document.getElementById("analytics");
+    const box = document.getElementById("analytics-body");
     if (!data.summary || !data.summary.row_count) {
       empty.hidden = false; box.hidden = true; return;
     }
@@ -386,7 +390,7 @@ async function loadAnalytics() {
 }
 
 async function loadHistory() {
-  const box = document.getElementById("history");
+  const box = document.getElementById("history-body");
   try {
     const data = await api("/api/history");
     if (!data.imports.length) {
@@ -508,21 +512,68 @@ async function loadInsights() {
   }
 }
 
+const SUGGESTED_QUESTIONS = [
+  "Summarize my data",
+  "How much energy have I generated?",
+  "Which plant is best?",
+  "Which location is best?",
+  "Any anomalies in my data?",
+  "What is irradiance?",
+  "How do I download my data?",
+  "How do I delete an import?",
+];
+
+function addChatMessage(who, text) {
+  const chat = document.getElementById("help-chat");
+  if (!chat) return;
+  const bubble = el("div", null, "chat-bubble chat-" + who);
+  bubble.appendChild(el("strong", who === "user" ? "You: " : "🤖 Assistant: "));
+  bubble.appendChild(el("span", text));
+  chat.appendChild(bubble);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function renderSuggestions(questions) {
+  const box = document.getElementById("help-suggestions");
+  if (!box) return;
+  box.textContent = "";
+  (questions || SUGGESTED_QUESTIONS).forEach(function (q) {
+    const chip = el("button", q, "button button-small button-secondary help-chip");
+    chip.type = "button";
+    chip.addEventListener("click", function () {
+      document.getElementById("help-question").value = q;
+      askHelp();
+    });
+    box.appendChild(chip);
+  });
+}
+
 async function askHelp() {
   const input = document.getElementById("help-question");
   const answer = document.getElementById("help-answer");
+  const button = document.getElementById("help-button");
   const question = input.value.trim();
   if (!question) { answer.textContent = "Please type a question."; return; }
+  addChatMessage("user", question);
+  input.value = "";
   answer.textContent = "Thinking...";
+  if (button) button.disabled = true;
   try {
     const data = await api("/api/help", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question: question }),
     });
-    answer.textContent = data.answer;
+    addChatMessage("assistant", data.answer);
+    answer.textContent = (data.assistant || "Built-in AI assistant") +
+      " · " + (data.note || "");
+    if (data.suggestions) renderSuggestions(data.suggestions);
   } catch (err) {
+    addChatMessage("assistant", "❌ " + err.message);
     answer.textContent = err.message;
+  } finally {
+    if (button) button.disabled = false;
+    input.focus();
   }
 }
 
@@ -544,6 +595,11 @@ document.addEventListener("DOMContentLoaded", function () {
       zone.addEventListener(eventName, function (event) {
         event.preventDefault(); zone.classList.remove("dragging");
       });
+    });
+    zone.addEventListener("keydown", function (event) {
+      if ((event.key === "Enter" || event.key === " ") && input) {
+        event.preventDefault(); input.click();
+      }
     });
     zone.addEventListener("drop", function (event) {
       const files = event.dataTransfer.files;
@@ -568,6 +624,14 @@ document.addEventListener("DOMContentLoaded", function () {
   if (deleteAll) deleteAll.addEventListener("click", deleteAllData);
   const helpButton = document.getElementById("help-button");
   if (helpButton) helpButton.addEventListener("click", askHelp);
+  const insightsRefresh = document.getElementById("insights-refresh-button");
+  if (insightsRefresh) insightsRefresh.addEventListener("click", loadInsights);
+  const helpClear = document.getElementById("help-clear-button");
+  if (helpClear) helpClear.addEventListener("click", function () {
+    document.getElementById("help-chat").textContent = "";
+    document.getElementById("help-answer").textContent = "";
+  });
+  renderSuggestions(SUGGESTED_QUESTIONS);
   const helpInput = document.getElementById("help-question");
   if (helpInput) helpInput.addEventListener("keydown", function (event) {
     if (event.key === "Enter") askHelp();

@@ -34,13 +34,26 @@ def _vals(rows, field):
             and not isinstance(r.get(field), bool)]
 
 
-def _group_key(row):
+def _extra_value(row, names):
     extra = row.get("extra") or {}
-    for key in ("Location", "location", "Plant_ID", "plant_id", "Plant",
-                "plant", "Site", "site"):
-        if extra.get(key) not in (None, ""):
-            return str(extra[key])
+    lowered = {str(k).lower().replace("_", " ").strip(): v
+               for k, v in extra.items()}
+    for name in names:
+        value = lowered.get(name)
+        if value not in (None, ""):
+            return value
     return None
+
+
+def _group_key(row, kind=None):
+    if kind == "plant":
+        value = _extra_value(row, ("plant id", "plant", "plant name"))
+    elif kind == "location":
+        value = _extra_value(row, ("location", "site", "city"))
+    else:
+        value = _extra_value(
+            row, ("location", "site", "city", "plant id", "plant"))
+    return str(value) if value not in (None, "") else None
 
 
 def build_insights(rows: list[dict]) -> dict:
@@ -194,63 +207,370 @@ def build_insights(rows: list[dict]) -> dict:
             "warnings": warnings[:8], "source": "built-in"}
 
 
-HELP_TOPICS = [
-    (("upload", "import", "format", "file", "csv", "xlsx", "pdf"),
+SUGGESTED_QUESTIONS = [
+    "Summarize my data",
+    "How much energy have I generated?",
+    "Which plant is best?",
+    "Which location is best?",
+    "Any anomalies in my data?",
+    "What is irradiance?",
+    "How do I download my data?",
+    "How do I delete an import?",
+]
+
+_DOMAIN_TOPICS = [
+    (("irradiance", "ghi", "w/m"),
+     "Solar irradiance is the sunlight power landing on a surface, "
+     "measured in watts per square metre (W/m²). Around 1,000 W/m² is "
+     "strong midday sun. Higher irradiance generally means more power "
+     "from the same panels, all else equal."),
+    (("efficiency",),
+     "Panel efficiency is the share of incoming sunlight a panel "
+     "converts to electricity, as a percentage. Typical modern panels "
+     "are roughly 18-23%. Heat, dust, shading and ageing lower the "
+     "real-world efficiency."),
+    (("kwh", "kw", "kilowatt"),
+     "kW (kilowatt) is power right now; kWh (kilowatt-hour) is energy "
+     "over time. Generating 2 kW for 3 hours produces 6 kWh. Your "
+     "electricity bill and 'Generated' columns are in kWh."),
+    (("photo", "picture", "image", "ocr"),
+     "A panel photograph alone is not electrical performance data: it "
+     "cannot tell actual generation, so photos never enter analytics. "
+     "Documents/images with readable measurements can be imported "
+     "only after you review and confirm the extracted values."),
+    (("temperature", "heat", "hot"),
+     "Solar panels lose a little efficiency as they get hotter, so a "
+     "bright but very hot day can produce slightly less than a bright "
+     "cool day. That is why temperature is recorded alongside "
+     "irradiance."),
+    (("cloud", "weather", "rain"),
+     "Cloud cover reduces irradiance and therefore output. Comparing "
+     "irradiance with power helps separate weather effects from real "
+     "panel problems like shading or soiling."),
+]
+
+_SITE_TOPICS = [
+    (("solar check", "not solar", "blocked", "verify", "verified",
+      "verification"),
+     "Every upload is checked first: ☀️ Solar data detected proceeds, "
+     "⚠️ Possibly solar needs you to tick 'I confirm this is solar "
+     "data', and ❌ Not solar data is blocked from analytics. Then "
+     "you review the extracted preview, tick the confirmation box "
+     "(✅ Verified by you) and click Confirm import. Nothing is "
+     "saved before that."),
+    (("clear", "remove file", "chosen file", "wrong file"),
+     "Use ✕ Remove next to the chosen file, or ✕ Clear / remove file "
+     "under the preview. That discards the preview completely so you "
+     "can choose another file; imported data is not affected."),
+    (("upload", "import", "format", "file", "csv", "xlsx", "pdf",
+      "docx", "add data"),
      "Use Import on the dashboard: choose or drop a file (CSV, XLSX, "
      "XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF, DOCX or an "
-     "image). You review the extracted rows first — nothing is saved "
-     "until you tick the confirmation box and click Confirm import."),
-    (("otp", "code", "verify", "verification", "email"),
-     "Registration sends a 6-digit code to your email. It expires in "
-     "10 minutes; check Spam/Promotions if you cannot see it, and use "
-     "Resend (once a minute) if needed."),
-    (("delete", "erase", "remove"),
+     "image), click Analyse file, review the solar check and "
+     "extracted preview, tick the confirmation box, then Confirm "
+     "import. For large files the preview shows 100 rows but all "
+     "rows are imported."),
+    (("otp", "code", "email code"),
+     "Registration and password reset email a 6-digit code that "
+     "expires in 10 minutes. Check Spam/Promotions, and use Resend "
+     "(once a minute) if needed. The site never shows your code."),
+    (("delete", "erase", "remove data", "remove import",
+      "delete an import", "delete import", "delete data"),
      "In Import history, each import has a Delete button that removes "
-     "that import and its readings. 'Delete all my data' at the bottom "
-     "of the dashboard erases every import and reading in your "
-     "account. Deletion cannot be undone."),
+     "that import and its readings. 'Delete all my imported data' "
+     "erases every import and reading in your account (type DELETE "
+     "to confirm). Deletion cannot be undone."),
     (("download", "export", "save as"),
-     "After uploading, the preview has download buttons (CSV, TSV, "
-     "JSON, XML, Markdown, TXT, XLSX, PDF). Imported data can also be "
-     "downloaded from Import history in the same formats."),
-    (("photo", "picture", "image", "panel photo", "ocr"),
-     "A panel photograph alone is not electrical performance data, so "
-     "photos are kept for reference and never enter analytics. "
-     "Documents/images containing readable measurements must be "
-     "reviewed and confirmed by you before import."),
-    (("password", "forgot", "reset", "login", "log in"),
-     "Use Forgot password on the login page to reset by email OTP, or "
-     "change your password on your Profile page with your current "
-     "password."),
-    (("slow", "large", "big", "time", "stuck"),
-     "Large files: the preview shows the first 100 rows for editing "
-     "but Confirm import saves ALL rows from the server copy, using a "
-     "fast bulk insert. Free hosting can also take ~50 seconds to "
-     "wake after inactivity — that first load is the host, not your "
-     "data."),
-    (("privacy", "who can see", "my data", "safe"),
-     "Only you can see your imports, readings and analytics — every "
-     "request is checked against your signed-in account. Passwords "
-     "are hashed and OTP codes are never shown by the site."),
-    (("analytics", "chart", "insight", "ai", "prediction"),
-     "Analytics and Smart Insights use only your verified imported "
-     "readings. Missing values stay missing; no numbers are invented."),
+     "The extraction preview, each import in Import history, and "
+     "'Download all my verified data' in Analytics offer CSV, TSV, "
+     "JSON, XML, Markdown, TXT, XLSX and PDF downloads, private to "
+     "your account."),
+    (("password", "forgot", "reset", "login", "log in", "profile",
+      "change name"),
+     "Use Forgot password on the login page to reset by email OTP. "
+     "Signed in, your Profile page (click your name in the menu) "
+     "lets you edit your display name and change your password."),
+    (("slow", "large", "big", "stuck", "loading"),
+     "Previews show the first 100 rows and Confirm import bulk-saves "
+     "all rows, so large files stay fast. Free hosting can take "
+     "~50 seconds to wake after inactivity — that first load is the "
+     "host, not your data."),
+    (("privacy", "who can see", "safe", "secure"),
+     "Only you can see your imports, readings, downloads and "
+     "insights — every request is checked against your signed-in "
+     "account. Passwords and OTP codes are stored hashed."),
 ]
 
 
-def answer_help(question: str) -> str:
-    q = (question or "").lower()
+def _fmt(value, unit=""):
+    return f"{value:,.2f}".rstrip("0").rstrip(".") + (f" {unit}" if unit else "")
+
+
+def _field_stats(rows, field):
+    vals = _vals(rows, field)
+    if not vals:
+        return None
+    return {"count": len(vals), "total": sum(vals),
+            "mean": statistics.fmean(vals), "min": min(vals),
+            "max": max(vals)}
+
+
+def _ranked_groups(rows, kind, metric):
+    groups: dict[str, list[float]] = defaultdict(list)
+    for r in rows:
+        key = _group_key(r, kind)
+        if key and isinstance(r.get(metric), (int, float)):
+            groups[key].append(float(r[metric]))
+    return sorted(
+        ((statistics.fmean(v), sum(v), k, len(v))
+         for k, v in groups.items()),
+        reverse=True)
+
+
+def _data_answer(question: str, rows: list[dict]) -> str | None:
+    q = question.lower()
+    n = len(rows)
+    energy = _field_stats(rows, "energy_kwh")
+    power = _field_stats(rows, "power_w")
+    metric = "energy_kwh" if energy else ("power_w" if power else None)
+    unit = "kWh" if metric == "energy_kwh" else "W"
+
+    def no_data(what="that"):
+        return (f"I can't answer {what} yet because no verified data "
+                "is imported in your account. Import a solar file "
+                "above, confirm it, then ask me again — I only use "
+                "your own verified readings and never invent numbers.")
+
+    wants = lambda *words: any(w in q for w in words)  # noqa: E731
+
+    if wants("anomal", "outlier", "unusual", "wrong", "problem",
+             "issue", "error in"):
+        if not n:
+            return no_data("about anomalies")
+        found = []
+        for field in ("power_w", "energy_kwh", "irradiance_w_m2"):
+            vals = _vals(rows, field)
+            if len(vals) >= 8:
+                mean, sd = statistics.fmean(vals), statistics.pstdev(vals)
+                if sd:
+                    out = [r for r in rows
+                           if isinstance(r.get(field), (int, float))
+                           and abs(r[field] - mean) > 3 * sd]
+                    if out:
+                        found.append(
+                            f"{len(out)} {LABELS[field]} reading(s) "
+                            f"over 3 standard deviations from the mean "
+                            f"({_fmt(mean)}), e.g. "
+                            + ", ".join(
+                                _fmt(float(r[field]))
+                                + (f" ({r['timestamp']})"
+                                   if r.get("timestamp") else "")
+                                for r in out[:3]))
+        missing = [f"{LABELS[f]} missing in {n - len(_vals(rows, f))} "
+                   f"of {n} rows" for f in NUMERIC
+                   if 0 < len(_vals(rows, f)) < n]
+        parts = found or ["No statistical outliers (over 3 standard "
+                          "deviations) found in your verified data."]
+        if missing:
+            parts.append("Data quality: " + "; ".join(missing[:4])
+                         + ". Missing values are left blank, never "
+                           "guessed.")
+        return " ".join(parts)
+
+    if wants("best", "worst", "lowest", "top", "compare", "ranking",
+             "which plant", "which location", "which site", "which city"):
+        if not n:
+            return no_data("which is best")
+        if not metric:
+            return ("Your imported data has no energy or power values "
+                    "yet, so I cannot rank plants/locations. Import "
+                    "data with a Generated (kWh) or Power column.")
+        kind = "plant" if "plant" in q else (
+            "location" if wants("location", "site", "city") else None)
+        kinds = [kind] if kind else ["location", "plant"]
+        for k in kinds:
+            ranked = _ranked_groups(rows, k, metric)
+            if len(ranked) >= 2:
+                lines = [f"By average {LABELS[metric]} per {k}:"]
+                for mean, total, name, count in ranked[:10]:
+                    lines.append(
+                        f"• {name}: average {_fmt(mean, unit)}, "
+                        f"total {_fmt(total, unit)} "
+                        f"({count} reading(s))")
+                lines.append(
+                    f"Best is {ranked[0][2]}; lowest is "
+                    f"{ranked[-1][2]}. Check the lowest for shading, "
+                    "soiling or sensor issues.")
+                return "\n".join(lines)
+        return ("Your data does not include plant/location labels with "
+                f"{LABELS[metric]} values, so I cannot rank them. "
+                "Columns like Plant ID or Location enable this.")
+
+    if wants("trend", "increasing", "decreasing", "over time",
+             "improving", "declining"):
+        if not n:
+            return no_data("about trends")
+        field = "power_w" if power else "energy_kwh"
+        timed = sorted(
+            (r for r in rows if r.get("timestamp")
+             and isinstance(r.get(field), (int, float))),
+            key=lambda r: str(r["timestamp"]))
+        if len(timed) < 4:
+            return ("Not enough timestamped "
+                    f"{LABELS[field]} readings to judge a trend "
+                    f"({len(timed)} found).")
+        half = len(timed) // 2
+        first = statistics.fmean(r[field] for r in timed[:half])
+        second = statistics.fmean(r[field] for r in timed[half:])
+        change = (second - first) / first * 100 if first else 0.0
+        direction = ("up" if change > 1 else "down" if change < -1
+                     else "roughly flat")
+        return (f"Average {LABELS[field]} is {direction}: "
+                f"{_fmt(first, unit)} in the earlier half "
+                f"({timed[0]['timestamp']} onwards) vs "
+                f"{_fmt(second, unit)} in the later half "
+                f"({change:+.1f}%). Weather differences can explain "
+                "this — compare irradiance before concluding "
+                "performance changed.")
+
+    if wants("how much energy", "total energy", "energy generated",
+             "generated", "generation", "how much have"):
+        if not n:
+            return no_data("how much energy")
+        if not energy:
+            return ("Your verified data has no energy (kWh) values "
+                    "yet. Import data with a Generated/Energy column "
+                    "and I will total it exactly.")
+        return (f"Your verified readings total "
+                f"{_fmt(energy['total'], 'kWh')} of recorded energy "
+                f"across {energy['count']} reading(s) "
+                f"(average {_fmt(energy['mean'], 'kWh')} per reading, "
+                f"highest single reading {_fmt(energy['max'], 'kWh')}).")
+
+    if wants("peak", "maximum", "highest", "max power"):
+        if not n:
+            return no_data("about peak values")
+        parts = []
+        if power:
+            parts.append(f"Peak power {_fmt(power['max'], 'W')} "
+                         f"(average {_fmt(power['mean'], 'W')})")
+        if energy:
+            parts.append(f"highest energy reading "
+                         f"{_fmt(energy['max'], 'kWh')}")
+        irr = _field_stats(rows, "irradiance_w_m2")
+        if irr:
+            parts.append(f"peak irradiance {_fmt(irr['max'], 'W/m²')}")
+        return ("; ".join(parts) + f", from {n} verified reading(s)."
+                if parts else
+                "No power, energy or irradiance values in your data yet.")
+
+    if wants("average", "mean", "typical"):
+        if not n:
+            return no_data("about averages")
+        parts = []
+        for field in NUMERIC:
+            stats = _field_stats(rows, field)
+            if stats:
+                parts.append(f"{LABELS[field]} average "
+                             f"{_fmt(stats['mean'])} "
+                             f"(min {_fmt(stats['min'])}, "
+                             f"max {_fmt(stats['max'])}, "
+                             f"{stats['count']} values)")
+        return ("; ".join(parts) + "." if parts else
+                "No numeric measurements in your verified data yet.")
+
+    if wants("summar", "overview", "insights", "analyse my",
+             "analyze my", "report on my", "tell me about my data"):
+        if not n:
+            return no_data("a summary")
+        result = build_insights(rows)
+        lines = [f"You have {n} verified reading(s)."]
+        lines += [f"• {i['title']}: {i['body']}"
+                  for i in result["insights"]]
+        lines += [f"⚠️ {w}" for w in result["warnings"][:3]]
+        return "\n".join(lines)
+
+    if wants("how many", "count", "rows", "readings", "date range",
+             "which dates"):
+        if not n:
+            return no_data("about your readings")
+        stamps = sorted(str(r["timestamp"]) for r in rows
+                        if r.get("timestamp"))
+        span = (f" Timestamps run from {stamps[0]} to {stamps[-1]}."
+                if stamps else " No timestamps are recorded.")
+        return f"You have {n} verified reading(s) imported.{span}"
+
+    if wants("correlation", "relationship", "sunlight vs",
+             "irradiance and power"):
+        pairs = [(float(r["irradiance_w_m2"]), float(r["power_w"]))
+                 for r in rows
+                 if isinstance(r.get("irradiance_w_m2"), (int, float))
+                 and isinstance(r.get("power_w"), (int, float))]
+        if len(pairs) < 3:
+            return ("I need at least 3 readings with both irradiance "
+                    "and power to measure their relationship; your "
+                    f"data has {len(pairs)}.")
+        mx = statistics.fmean(p[0] for p in pairs)
+        my = statistics.fmean(p[1] for p in pairs)
+        den = math.sqrt(sum((x - mx) ** 2 for x, _ in pairs)
+                        * sum((y - my) ** 2 for _, y in pairs))
+        if not den:
+            return "Irradiance or power never varies in your data, so no correlation can be measured."
+        corr = sum((x - mx) * (y - my) for x, y in pairs) / den
+        strength = ("strong" if abs(corr) >= 0.7 else
+                    "moderate" if abs(corr) >= 0.4 else "weak")
+        return (f"Irradiance and power have a {strength} relationship "
+                f"in your data (correlation {corr:.2f} over "
+                f"{len(pairs)} paired readings).")
+    return None
+
+
+def answer_question(question: str, rows: list[dict] | None = None) -> dict:
+    """Answer a help/data/domain question. Honest about its source:
+    built-in engine over the user's verified rows unless an LLM key
+    is configured by the caller (see routes)."""
+    q = (question or "").strip()
+    lowered = q.lower()
+    rows = rows or []
+    # Domain definitions first when clearly definitional.
+    if lowered.startswith(("what is", "what's", "define", "meaning",
+                           "explain", "why")):
+        for keywords, answer in _DOMAIN_TOPICS:
+            if any(k in lowered for k in keywords):
+                return {"answer": answer, "source": "built-in",
+                        "suggestions": SUGGESTED_QUESTIONS}
+    data_answer = _data_answer(q, rows)
+    if data_answer is not None:
+        return {"answer": data_answer, "source": "built-in",
+                "suggestions": SUGGESTED_QUESTIONS}
     best, best_score = None, 0
-    for keywords, answer in HELP_TOPICS:
-        score = sum(1 for k in keywords if k in q)
+    for keywords, answer in _SITE_TOPICS + _DOMAIN_TOPICS:
+        score = sum(len(k) for k in keywords if k in lowered)
         if score > best_score:
             best, best_score = answer, score
     if best:
-        return best
-    return ("I can help with importing files, OTP codes, downloading or "
-            "deleting data, passwords, privacy and analytics. Try "
-            "asking e.g. 'how do I delete an import?' or see the "
-            "FAQs page.")
+        return {"answer": best, "source": "built-in",
+                "suggestions": SUGGESTED_QUESTIONS}
+    if wants_greeting(lowered):
+        return {"answer": "Hello! Ask me about your solar data "
+                          "(e.g. 'which plant is best?'), solar "
+                          "basics ('what is irradiance?') or using "
+                          "SolarPulse ('how do I download my data?').",
+                "source": "built-in",
+                "suggestions": SUGGESTED_QUESTIONS}
+    return {"answer": "I can answer questions about your verified "
+                      "solar data, solar basics, and using "
+                      "SolarPulse. Try one of the suggested "
+                      "questions below, or see the FAQs page.",
+            "source": "built-in", "suggestions": SUGGESTED_QUESTIONS}
+
+
+def wants_greeting(q: str) -> bool:
+    return q.strip(" !.") in ("hi", "hello", "hey", "namaste")
+
+
+def answer_help(question: str) -> str:
+    return answer_question(question, [])["answer"]
 
 
 def maybe_llm_summary(aggregate: dict, openai_key: str = "",

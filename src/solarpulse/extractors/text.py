@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ..standardization import parse_number
+from ..standardization import clean_header, parse_number, suggest_mapping
 
 # label pattern -> (canonical field, unit)
 _PARAMETER_PATTERNS: list[tuple[str, str, str]] = [
@@ -88,12 +88,46 @@ def extract_markdown_tables(text: str) -> list[list[list[str]]]:
 
 
 def table_to_rows(table: list[list[str]]) -> list[dict[str, Any]]:
+    """Convert an extracted table (list of cell rows) to row dicts.
+
+    Document tables are messy: title/description rows may sit above
+    the real header, headers may contain literal ``<br/>`` markup and
+    units, and multi-page tables repeat the header. The header row is
+    chosen as the early row whose cells map to the most known solar
+    columns (falling back to the first row); repeated headers and
+    blank rows are dropped. No values are invented.
+    """
     if len(table) < 2:
         return []
-    header = [h.strip() or f"column_{i+1}" for i, h in enumerate(table[0])]
+    cleaned = [[clean_header(c) for c in row] for row in table]
+    header_index = 0
+    best_score = -1
+    for index, candidate in enumerate(cleaned[:4]):
+        cells = [c for c in candidate if c]
+        if len(cells) < 2:
+            continue
+        score = len(suggest_mapping(cells)) * 10 + len(cells)
+        if score > best_score:
+            best_score, header_index = score, index
+    header: list[str] = []
+    seen: dict[str, int] = {}
+    for i, name in enumerate(cleaned[header_index]):
+        name = name or f"column_{i + 1}"
+        if name in seen:  # keep duplicates distinct, lose nothing
+            seen[name] += 1
+            name = f"{name} ({seen[name]})"
+        else:
+            seen[name] = 1
+        header.append(name)
     rows = []
-    for raw in table[1:]:
-        row = {header[i]: (raw[i] if i < len(raw) else "") for i in range(len(header))}
+    for raw in cleaned[header_index + 1:]:
+        if [c for c in raw if c] and all(
+                clean_header(raw[i]) == clean_header(header[i])
+                for i in range(min(len(raw), len(header)))
+                if raw[i]):
+            continue  # repeated header row (next PDF page)
+        row = {header[i]: (raw[i] if i < len(raw) else "")
+               for i in range(len(header))}
         if any(str(v).strip() for v in row.values()):
             rows.append(row)
     return rows

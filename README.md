@@ -218,7 +218,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   # one-time, if scripts are
 # Edit .env: set SECRET_KEY and SMTP_* (see table below).
 # For local testing without SMTP only, set SOLARPULSE_DEV_OTP_LOG=true
 # in .env and OTP codes will print in the server console (dev only).
-.\scripts\test.ps1      # compile check + 33 tests
+.\scripts\test.ps1      # compile check + 63 tests
 .\scripts\run.ps1       # http://localhost:5000
 ```
 
@@ -245,6 +245,9 @@ website itself contains no sample/demo data.
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | For OTP email | SMTP login (Gmail: use an **App Password**) |
 | `SMTP_FROM` | For OTP email | From address shown to users |
 | `SMTP_TLS` | No (default true) | STARTTLS on port 587 (465 uses SSL) |
+| `BREVO_API_KEY` | On Render free tier | Brevo v3 API key; when set, OTP email uses Brevo's HTTPS API instead of SMTP (Render free services block outbound SMTP ports) |
+| `EMAIL_FROM` | With Brevo | Verified Brevo sender address |
+| `EMAIL_FROM_NAME` | No | Sender display name (default `SolarPulse Analytics`) |
 | `COOKIE_SECURE` | Production (`true`) | Secure session cookie over HTTPS |
 | `SESSION_DAYS` | No (7) | Session lifetime |
 | `OTP_EXPIRY_MINUTES` / `OTP_MAX_ATTEMPTS` / `OTP_RESEND_COOLDOWN_SECONDS` | No (10 / 5 / 60) | OTP policy |
@@ -270,7 +273,7 @@ SolarPulse-Analytics/
 ├── webapp/                  # Flask app: auth, dashboard, API, templates, static
 ├── src/solarpulse/          # import pipeline (detect/extract/classify/validate/analytics)
 ├── scripts/                 # PowerShell: setup.ps1 / run.ps1 / test.ps1
-├── tests/                   # 24 pipeline tests + 9 web/auth tests
+├── tests/                   # 24 pipeline tests + 39 web/feature tests
 ├── sample_data/             # test fixtures only (not shown in the website)
 ├── tools/generate_samples.py
 ├── docs/ARCHITECTURE.md
@@ -286,17 +289,26 @@ SolarPulse-Analytics/
 .\scripts\test.ps1
 ```
 
-33 tests: the original 24 pipeline tests plus 9 web tests covering
+63 tests: the original 24 pipeline tests plus 39 web/feature tests covering
 register, OTP verify, login, me, logout, wrong/expired OTP,
 unverified-login block, duplicate email, weak password, forgot/reset,
-SMTP-not-configured 503, unauthenticated API blocked, CSRF, upload,
-preview, confirm, analytics/history, and second-user isolation.
+email-not-configured errors, unauthenticated API blocked, CSRF, upload,
+preview, confirm, analytics/history, second-user isolation, Brevo HTTPS
+email, charts, ML prediction, reports, alerts, the Solar Twin simulator,
+carbon/money impact, panel health, plant map, leaderboard,
+recommendations, weather forecast, panel photo analysis, PWA assets,
+voice assistant controls, dark mode, and the multi-page website structure
+(every page loads for a logged-in user, protected pages redirect to login,
+and old `/dashboard#section` links redirect to the matching page).
 Tests inject a fake mailer to capture codes like an inbox would;
-production always uses real SMTP.
+production sends real email (Brevo HTTPS API when `BREVO_API_KEY` is set,
+otherwise SMTP).
 
 ## Limitations (honest)
 
-- Live OTP email requires **your** SMTP credentials set on the host.
+- Live OTP email requires **your** email credentials set on the host:
+  a Brevo API key + verified sender (required on Render's free tier,
+  which blocks SMTP ports) or SMTP credentials elsewhere.
 - OCR needs the Tesseract program installed on the server; without it,
   images are previewed/classified and OCR is reported unavailable.
 - Parquet/legacy XLS/scikit-learn are optional extras

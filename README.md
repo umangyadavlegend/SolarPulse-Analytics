@@ -1,0 +1,172 @@
+# ☀️ SolarPulse Analytics
+
+A clean, full-fledged web application for solar data: **real accounts**
+(register, email OTP verification, login, forgot/reset password) and a
+**Universal Multimodal Data Import System** — structured datasets,
+technical documents, PDFs and images go through one pipeline, and only
+**user-verified numerical measurements** ever reach storage, analytics
+or machine learning.
+
+There is no fake login, no demo account and no sample-data button.
+Every user sees only their own imports, readings, analytics and history.
+
+![Tests](https://img.shields.io/badge/tests-33%20passing-brightgreen)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+
+---
+
+## Features
+
+### Accounts & security
+- **Register** with name, email and password (validated).
+- **Email OTP verification** — a real 6-digit code is sent via SMTP;
+  accounts cannot log in until verified. Codes expire in 10 minutes,
+  allow max 5 attempts, and can be re-sent at most once a minute.
+- **Login / logout** with DB-backed sessions (only a hash of the
+  session token is stored; `HttpOnly`, `SameSite=Lax` cookie).
+- **Forgot / reset password** via emailed OTP; resetting invalidates
+  all existing sessions.
+- Passwords hashed with **PBKDF2-HMAC-SHA256** (600,000 iterations,
+  per-user salt). OTP codes stored only as HMAC hashes, never returned
+  by any API.
+- **CSRF protection** (double-submit cookie), rate limiting on
+  auth/OTP endpoints, generic auth errors, security headers.
+- If SMTP is not configured, registration honestly returns
+  **503 "email service not configured"** — it never fakes a send.
+
+### Universal data import (authenticated dashboard)
+- **15 formats**: CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV,
+  Markdown, PDF, DOCX, JPG, JPEG, PNG, WEBP (+ API JSON/CSV via CLI).
+- Content-based detection (magic bytes, not just extensions).
+- Classification: *structured solar dataset*, *technical document*,
+  *image-based document*, *solar panel photograph*, or
+  *unsupported/unrelated* — with a plain-English reason.
+- Extraction preview with **editable rows**, column mapping to the
+  canonical solar schema, and a validation report.
+- **Verification gate**: nothing is imported until the signed-in user
+  reviews and explicitly confirms. Photographs and unverified OCR
+  never enter analytics/ML. Missing values stay missing.
+- Per-user **analytics** (summary stats, daily energy,
+  irradiance↔power correlation, linear-regression power model) and
+  **import history**, computed only from that user's verified data.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Browser] -->|HTTPS| B[Flask web app<br/>webapp/]
+    B --> C[Auth: register / OTP / login<br/>DB sessions, CSRF, rate limits]
+    B --> D[Import API: upload, preview, confirm]
+    D --> E[src/solarpulse pipeline<br/>detect, extract, classify, validate]
+    C --> F[(Database<br/>SQLite local / Postgres / MySQL prod)]
+    D --> F
+    C -->|SMTP| G[Email provider<br/>OTP delivery]
+    B --> H[Analytics on verified rows only]
+```
+
+- **Backend + frontend**: one Flask service (`webapp/`) serving clean
+  server-rendered pages and a small vanilla-JS dashboard. No CDN.
+- **Database**: SQLAlchemy Core. SQLite by default locally;
+  `DATABASE_URL` switches to PostgreSQL or MySQL in production.
+- **Email**: real SMTP from environment variables (see below).
+
+> **GitHub Pages cannot run this app.** Pages serves static files only —
+> no backend, database, sessions or OTP email. GitHub hosts the code;
+> a service such as Render/Railway/Fly runs it. See
+> [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## Run locally (Windows PowerShell)
+
+```powershell
+cd SolarPulse-Analytics
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   # one-time, if scripts are blocked
+.\scripts\setup.ps1     # creates .venv, installs requirements, creates .env
+# Edit .env: set SECRET_KEY and SMTP_* (see table below).
+# For local testing without SMTP only, set SOLARPULSE_DEV_OTP_LOG=true
+# in .env and OTP codes will print in the server console (dev only).
+.\scripts\test.ps1      # compile check + 33 tests
+.\scripts\run.ps1       # http://localhost:5000
+```
+
+Then open <http://localhost:5000>, create an account, verify the emailed
+code, log in, and import a file from the dashboard.
+
+CLI (same pipeline, no account needed):
+
+```powershell
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe -m solarpulse.cli sample_data\solar_readings.csv --verify --analytics
+```
+
+`sample_data/` contains test fixtures used by the automated tests; the
+website itself contains no sample/demo data.
+
+## Environment variables
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `SECRET_KEY` | Production | Long random string; session/OTP hashing |
+| `DATABASE_URL` | Production | e.g. `postgresql+psycopg://...` or `mysql+pymysql://...` (default local SQLite) |
+| `SMTP_HOST` / `SMTP_PORT` | For OTP email | e.g. `smtp.gmail.com` / `587` |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | For OTP email | SMTP login (Gmail: use an **App Password**) |
+| `SMTP_FROM` | For OTP email | From address shown to users |
+| `SMTP_TLS` | No (default true) | STARTTLS on port 587 (465 uses SSL) |
+| `COOKIE_SECURE` | Production (`true`) | Secure session cookie over HTTPS |
+| `SESSION_DAYS` | No (7) | Session lifetime |
+| `OTP_EXPIRY_MINUTES` / `OTP_MAX_ATTEMPTS` / `OTP_RESEND_COOLDOWN_SECONDS` | No (10 / 5 / 60) | OTP policy |
+| `SOLARPULSE_MAX_UPLOAD_MB` | No (25) | Upload size limit |
+| `SOLARPULSE_DEV_OTP_LOG` | **Dev only** | Log OTPs to console instead of emailing |
+| `TESSERACT_CMD` | No | Path to Tesseract OCR executable |
+
+See `.env.example`. Never commit `.env` or real secrets.
+
+### SMTP setup examples (instructions only)
+- **Gmail**: enable 2-Step Verification, create an *App Password*, then
+  `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`,
+  `SMTP_USERNAME=<your Gmail>`, `SMTP_PASSWORD=<app password>`,
+  `SMTP_FROM=<your Gmail>`.
+- **Brevo / Resend / Mailgun**: create an account, verify a sender,
+  and copy the SMTP host/username/password they provide.
+
+## Project structure
+
+```
+SolarPulse-Analytics/
+├── run_web.py               # web app entry point (gunicorn/waitress target)
+├── webapp/                  # Flask app: auth, dashboard, API, templates, static
+├── src/solarpulse/          # import pipeline (detect/extract/classify/validate/analytics)
+├── scripts/                 # PowerShell: setup.ps1 / run.ps1 / test.ps1
+├── tests/                   # 24 pipeline tests + 9 web/auth tests
+├── sample_data/             # test fixtures only (not shown in the website)
+├── tools/generate_samples.py
+├── docs/ARCHITECTURE.md
+├── render.yaml  Procfile  Dockerfile
+├── requirements.txt         # pinned web app dependencies
+├── requirements-optional.txt# Parquet / OCR / scikit-learn extras
+└── DEPLOYMENT.md
+```
+
+## Tests
+
+```powershell
+.\scripts\test.ps1
+```
+
+33 tests: the original 24 pipeline tests plus 9 web tests covering
+register, OTP verify, login, me, logout, wrong/expired OTP,
+unverified-login block, duplicate email, weak password, forgot/reset,
+SMTP-not-configured 503, unauthenticated API blocked, CSRF, upload,
+preview, confirm, analytics/history, and second-user isolation.
+Tests inject a fake mailer to capture codes like an inbox would;
+production always uses real SMTP.
+
+## Limitations (honest)
+
+- Live OTP email requires **your** SMTP credentials set on the host.
+- OCR needs the Tesseract program installed on the server; without it,
+  images are previewed/classified and OCR is reported unavailable.
+- Parquet/legacy XLS/scikit-learn are optional extras
+  (`requirements-optional.txt`); absence degrades gracefully.
+- Rate limiting is per-process; add proxy/WAF limits for large scale.
+- Free-tier hosts may sleep and wipe local SQLite — use a managed
+  Postgres/MySQL `DATABASE_URL` in production.

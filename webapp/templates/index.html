@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>Every kind of solar data, one verified import.</h1>
+  <p class="lead">Upload structured datasets, technical documents, PDFs and images.
+  SolarPulse detects and classifies each file, extracts what it honestly can,
+  shows you a validation report, and imports only the measurements you review
+  and confirm into your own account.</p>
+  <p>
+    <a class="button" href="{{ url_for('main.register') }}">Create your account</a>
+    <a class="button button-secondary" href="{{ url_for('main.login') }}">Log in</a>
+  </p>
+</section>
+<section class="grid">
+  <article class="card"><h2>Universal import</h2>
+    <p>CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF, DOCX and
+    JPG/PNG/WEBP images, with content-based file-type detection.</p></article>
+  <article class="card"><h2>Honest classification</h2>
+    <p>Structured dataset, technical document, image-based document, panel
+    photograph, or unsupported &mdash; photographs and unverified OCR never
+    become measurements.</p></article>
+  <article class="card"><h2>Your data, your account</h2>
+    <p>Email-verified accounts, private imports, analytics and history.
+    Missing values stay missing &mdash; nothing is invented.</p></article>
+</section>
+<section class="card">
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li>Create an account and verify your email with a one-time code.</li>
+    <li>Upload a file; review the extraction preview and validation report.</li>
+    <li>Edit anything that needs correcting, then confirm the import.</li>
+    <li>See analytics computed only from your verified readings.</li>
+  </ol>
+</section>
+{% endblock %}

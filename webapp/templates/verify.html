@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Verify your email &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <h1>Verify your email</h1>
+  <p>Enter the 6-digit code we sent to your email. It expires in 10 minutes.</p>
+  <form method="post" action="{{ url_for('main.verify') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Email
+      <input name="email" type="email" autocomplete="email" required value="{{ email or '' }}">
+    </label>
+    <label>Verification code
+      <input name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+             pattern="[0-9]{6}" maxlength="6" required>
+    </label>
+    <button class="button button-block" type="submit">Verify email</button>
+  </form>
+  <form method="post" action="{{ url_for('main.resend_otp') }}" class="resend-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="purpose" value="register">
+    <label>Email for a new code
+      <input name="email" type="email" required value="{{ email or '' }}">
+    </label>
+    <button class="button button-secondary button-block" type="submit">Resend code</button>
+  </form>
+</section>
+{% endblock %}

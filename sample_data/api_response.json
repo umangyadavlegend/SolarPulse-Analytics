@@ -1,0 +1,92 @@
+{
+  "data": [
+    {
+      "timestamp": "2026-12-15 16:00:00",
+      "irradiance_w_m2": 488.2,
+      "temperature_c": 33.0,
+      "humidity_pct": 48,
+      "wind_speed_ms": 2.1,
+      "voltage_v": 37.08,
+      "current_a": 10.53,
+      "power_w": 400.3,
+      "energy_kwh": 0.4
+    },
+    {
+      "timestamp": "2026-12-15 17:00:00",
+      "irradiance_w_m2": 290.9,
+      "temperature_c": 33.9,
+      "humidity_pct": 46,
+      "wind_speed_ms": 2.7,
+      "voltage_v": 35.84,
+      "current_a": 6.28,
+      "power_w": 238.5,
+      "energy_kwh": 0.238
+    },
+    {
+      "timestamp": "2026-12-15 18:00:00",
+      "irradiance_w_m2": 149.5,
+      "temperature_c": 34.8,
+      "humidity_pct": 44,
+      "wind_speed_ms": 1.8,
+      "voltage_v": 34.94,
+      "current_a": 3.23,
+      "power_w": 122.6,
+      "energy_kwh": 0.123
+    },
+    {
+      "timestamp": "2026-12-16 07:00:00",
+      "irradiance_w_m2": 38.7,
+      "temperature_c": 23.9,
+      "humidity_pct": 68,
+      "wind_speed_ms": 2.1,
+      "voltage_v": 34.24,
+      "current_a": 0.82,
+      "power_w": 31.0,
+      "energy_kwh": 0.031
+    },
+    {
+      "timestamp": "2026-12-16 08:00:00",
+      "irradiance_w_m2": 100.5,
+      "temperature_c": 24.7,
+      "humidity_pct": 66,
+      "wind_speed_ms": 2.1,
+      "voltage_v": 34.63,
+      "current_a": 2.12,
+      "power_w": 80.4,
+      "energy_kwh": 0.08
+    },
+    {
+      "timestamp": "2026-12-16 09:00:00",
+      "irradiance_w_m2": 219.4,
+      "temperature_c": 25.6,
+      "humidity_pct": 64,
+      "wind_speed_ms": 2.1,
+      "voltage_v": 35.37,
+      "current_a": 4.62,
+      "power_w": 175.5,
+      "energy_kwh": 0.175
+    },
+    {
+      "timestamp": "2026-12-16 10:00:00",
+      "irradiance_w_m2": 402.9,
+      "temperature_c": 26.4,
+      "humidity_pct": 62,
+      "wind_speed_ms": 2.1,
+      "voltage_v": 36.52,
+      "current_a": 8.48,
+      "power_w": 322.3,
+      "energy_kwh": 0.322
+    },
+    {
+      "timestamp": "2026-12-16 11:00:00",
+      "irradiance_w_m2": 621.9,
+      "temperature_c": 27.2,
+      "humidity_pct": 60,
+      "wind_speed_ms": 2.1,
+      "voltage_v": 37.89,
+      "current_a": 13.09,
+      "power_w": 497.5,
+      "energy_kwh": 0.497
+    }
+  ]
+}

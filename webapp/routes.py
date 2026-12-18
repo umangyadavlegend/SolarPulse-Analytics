@@ -1,0 +1,684 @@
+"""All HTTP routes: pages, authentication and the authenticated API."""
+from __future__ import annotations
+
+import json
+import secrets
+import time
+import uuid
+from collections import defaultdict, deque
+from datetime import timedelta
+from functools import wraps
+
+from flask import (Blueprint, current_app, flash, g, jsonify, redirect,
+                   render_template, request, url_for)
+from sqlalchemy import delete, func, insert, select, update
+
+from solarpulse.analytics import correlation, daily_energy, predict_power, summarise
+from solarpulse.config import Settings
+from solarpulse.models import FileCategory
+from solarpulse.pipeline import process_bytes, verify_and_standardise
+from solarpulse.standardization import CANONICAL_SCHEMA
+
+from . import db as dbmod
+from .mailer import EmailNotConfigured, EmailSendFailed
+from .security import (hash_otp, hash_password, hash_token, new_otp_code,
+                       new_session_token, password_problem, valid_email,
+                       verify_password)
+
+bp = Blueprint("main", __name__)
+
+SESSION_COOKIE = "solarpulse_session"
+CSRF_COOKIE = "solarpulse_csrf"
+
+# Simple in-memory rate limiting (per process). For multi-instance
+# deployments put a reverse-proxy/WAF limit in front as well.
+_rate_buckets: dict[str, deque] = defaultdict(deque)
+
+
+def _rate_limited(key: str, limit: int, window_seconds: int) -> bool:
+    now = time.monotonic()
+    bucket = _rate_buckets[key]
+    while bucket and bucket[0] <= now - window_seconds:
+        bucket.popleft()
+    if len(bucket) >= limit:
+        return True
+    bucket.append(now)
+    return False
+
+
+def _engine():
+    return current_app.extensions["db_engine"]
+
+
+def _mailer():
+    return current_app.extensions["mailer"]
+
+
+def _cfg(key):
+    return current_app.config[key]
+
+
+# ----------------------------------------------------------------------
+# CSRF (double-submit cookie) + current user, wired in __init__.py
+# ----------------------------------------------------------------------
+def csrf_token() -> str:
+    token = request.cookies.get(CSRF_COOKIE)
+    if not token:
+        token = getattr(g, "new_csrf_token", None) or secrets.token_urlsafe(32)
+        g.new_csrf_token = token
+    return token
+
+
+def check_csrf() -> bool:
+    cookie = request.cookies.get(CSRF_COOKIE, "")
+    supplied = (request.headers.get("X-CSRF-Token")
+                or request.form.get("csrf_token", ""))
+    return bool(cookie) and secrets.compare_digest(cookie, supplied or "")
+
+
+def load_current_user():
+    g.user = None
+    token = request.cookies.get(SESSION_COOKIE, "")
+    if not token:
+        return
+    with _engine().connect() as conn:
+        row = conn.execute(
+            select(dbmod.users, dbmod.sessions.c.expires_at)
+            .join(dbmod.sessions,
+                  dbmod.sessions.c.user_id == dbmod.users.c.id)
+            .where(dbmod.sessions.c.token_hash == hash_token(token))
+        ).mappings().first()
+    if row is None:
+        return
+    expires = row["expires_at"]
+    if expires.tzinfo is None:
+        from datetime import timezone
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= dbmod.utcnow() or not row["is_verified"]:
+        return
+    g.user = {"id": row["id"], "name": row["name"], "email": row["email"]}
+
+
+def login_required_page(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user is None:
+            flash("Please log in to continue.", "info")
+            return redirect(url_for("main.login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def login_required_api(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user is None:
+            return jsonify(error="Authentication required."), 401
+        return view(*args, **kwargs)
+    return wrapped
+
+
+# ----------------------------------------------------------------------
+# OTP helpers
+# ----------------------------------------------------------------------
+def _issue_otp(conn, user_id: int, purpose: str) -> str:
+    """Invalidate previous codes, store a fresh hashed code, return it."""
+    conn.execute(
+        update(dbmod.otp_codes)
+        .where(dbmod.otp_codes.c.user_id == user_id,
+               dbmod.otp_codes.c.purpose == purpose,
+               dbmod.otp_codes.c.consumed_at.is_(None))
+        .values(consumed_at=dbmod.utcnow()))
+    code = new_otp_code()
+    salt = secrets.token_hex(16)
+    now = dbmod.utcnow()
+    conn.execute(insert(dbmod.otp_codes).values(
+        user_id=user_id, purpose=purpose, salt=salt,
+        code_hash=hash_otp(code, salt, _cfg("SECRET_KEY")),
+        attempts=0, created_at=now,
+        expires_at=now + timedelta(minutes=_cfg("OTP_EXPIRY_MINUTES"))))
+    return code
+
+
+def _verify_otp(conn, user_id: int, purpose: str, code: str) -> str | None:
+    """Return None on success (code consumed), else an error message."""
+    row = conn.execute(
+        select(dbmod.otp_codes)
+        .where(dbmod.otp_codes.c.user_id == user_id,
+               dbmod.otp_codes.c.purpose == purpose,
+               dbmod.otp_codes.c.consumed_at.is_(None))
+        .order_by(dbmod.otp_codes.c.id.desc())
+    ).mappings().first()
+    if row is None:
+        return "No active code. Request a new code and try again."
+    expires = row["expires_at"]
+    if expires.tzinfo is None:
+        from datetime import timezone
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= dbmod.utcnow():
+        conn.execute(update(dbmod.otp_codes)
+                     .where(dbmod.otp_codes.c.id == row["id"])
+                     .values(consumed_at=dbmod.utcnow()))
+        return "That code has expired. Request a new code."
+    if row["attempts"] >= _cfg("OTP_MAX_ATTEMPTS"):
+        return "Too many incorrect attempts. Request a new code."
+    candidate = hash_otp((code or "").strip(), row["salt"],
+                         _cfg("SECRET_KEY"))
+    if not secrets.compare_digest(candidate, row["code_hash"]):
+        conn.execute(update(dbmod.otp_codes)
+                     .where(dbmod.otp_codes.c.id == row["id"])
+                     .values(attempts=row["attempts"] + 1))
+        return "Incorrect code. Please check and try again."
+    conn.execute(update(dbmod.otp_codes)
+                 .where(dbmod.otp_codes.c.id == row["id"])
+                 .values(consumed_at=dbmod.utcnow()))
+    return None
+
+
+def _otp_cooldown_active(conn, user_id: int, purpose: str) -> bool:
+    cooldown = _cfg("OTP_RESEND_COOLDOWN_SECONDS")
+    if cooldown <= 0:
+        return False
+    last = conn.execute(
+        select(func.max(dbmod.otp_codes.c.created_at))
+        .where(dbmod.otp_codes.c.user_id == user_id,
+               dbmod.otp_codes.c.purpose == purpose)
+    ).scalar()
+    if last is None:
+        return False
+    if last.tzinfo is None:
+        from datetime import timezone
+        last = last.replace(tzinfo=timezone.utc)
+    return (dbmod.utcnow() - last).total_seconds() < cooldown
+
+
+def _find_user(conn, email: str):
+    return conn.execute(
+        select(dbmod.users).where(dbmod.users.c.email == email)
+    ).mappings().first()
+
+
+def _email_unavailable_response(template: str, **context):
+    flash("Email service is not configured on this server, so "
+          "verification codes cannot be sent yet. Please contact the "
+          "site administrator.", "error")
+    return render_template(template, **context), 503
+
+
+# ----------------------------------------------------------------------
+# Public pages
+# ----------------------------------------------------------------------
+@bp.route("/")
+def index():
+    if g.user is not None:
+        return redirect(url_for("main.dashboard"))
+    return render_template("index.html")
+
+
+@bp.route("/health")
+def health():
+    return jsonify(status="ok", service="solarpulse-analytics")
+
+
+# ----------------------------------------------------------------------
+# Registration + email verification
+# ----------------------------------------------------------------------
+@bp.route("/register", methods=["GET", "POST"])
+def register():
+    if g.user is not None:
+        return redirect(url_for("main.dashboard"))
+    if request.method == "GET":
+        return render_template("register.html")
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+    confirm = request.form.get("confirm_password", "")
+    if _rate_limited(f"register:{request.remote_addr}:{email}", 10, 600):
+        flash("Too many attempts. Please wait a few minutes.", "error")
+        return render_template("register.html", name=name, email=email), 429
+    problem = None
+    if len(name) < 2 or len(name) > 80:
+        problem = "Please enter your name (2–80 characters)."
+    elif not valid_email(email):
+        problem = "Please enter a valid email address."
+    elif password_problem(password):
+        problem = password_problem(password)
+    elif password != confirm:
+        problem = "Passwords do not match."
+    if problem:
+        flash(problem, "error")
+        return render_template("register.html", name=name, email=email), 400
+    if not _mailer().configured:
+        return _email_unavailable_response(
+            "register.html", name=name, email=email)
+
+    with _engine().begin() as conn:
+        existing = _find_user(conn, email)
+        if existing is not None and existing["is_verified"]:
+            flash("An account with this email already exists. "
+                  "Please log in instead.", "error")
+            return render_template("register.html", name=name,
+                                   email=email), 409
+        if existing is not None:
+            # Unverified account: re-send a verification code (with
+            # cooldown) instead of creating a duplicate.
+            if _otp_cooldown_active(conn, existing["id"], "register"):
+                flash("A verification code was sent recently. "
+                      "Please check your inbox.", "info")
+                return redirect(url_for("main.verify", email=email))
+            code = _issue_otp(conn, existing["id"], "register")
+            user_id = existing["id"]
+        else:
+            result = conn.execute(insert(dbmod.users).values(
+                name=name, email=email,
+                password_hash=hash_password(password),
+                is_verified=False, created_at=dbmod.utcnow()))
+            user_id = result.inserted_primary_key[0]
+            code = _issue_otp(conn, user_id, "register")
+    try:
+        _mailer().send_otp(email, code, "register")
+    except (EmailNotConfigured, EmailSendFailed) as exc:
+        # Roll back a brand-new unverified account so the user can retry
+        # cleanly once email works; never pretend the code was sent.
+        with _engine().begin() as conn:
+            user = _find_user(conn, email)
+            if user is not None and not user["is_verified"]:
+                conn.execute(delete(dbmod.otp_codes).where(
+                    dbmod.otp_codes.c.user_id == user["id"]))
+                conn.execute(delete(dbmod.users).where(
+                    dbmod.users.c.id == user["id"]))
+        flash(str(exc), "error")
+        return render_template("register.html", name=name, email=email), 503
+    flash("We sent a 6-digit verification code to your email.", "success")
+    return redirect(url_for("main.verify", email=email))
+
+
+@bp.route("/verify", methods=["GET", "POST"])
+def verify():
+    email = (request.values.get("email", "") or "").strip().lower()
+    if request.method == "GET":
+        return render_template("verify.html", email=email)
+    code = request.form.get("code", "").strip()
+    if _rate_limited(f"verify:{request.remote_addr}:{email}", 20, 600):
+        flash("Too many attempts. Please wait a few minutes.", "error")
+        return render_template("verify.html", email=email), 429
+    with _engine().begin() as conn:
+        user = _find_user(conn, email)
+        if user is None:
+            flash("Incorrect code. Please check and try again.", "error")
+            return render_template("verify.html", email=email), 400
+        if user["is_verified"]:
+            flash("Your email is already verified. Please log in.", "info")
+            return redirect(url_for("main.login"))
+        error = _verify_otp(conn, user["id"], "register", code)
+        if error:
+            flash(error, "error")
+            return render_template("verify.html", email=email), 400
+        conn.execute(update(dbmod.users)
+                     .where(dbmod.users.c.id == user["id"])
+                     .values(is_verified=True))
+    flash("Email verified. You can now log in.", "success")
+    return redirect(url_for("main.login"))
+
+
+@bp.route("/resend-otp", methods=["POST"])
+def resend_otp():
+    email = request.form.get("email", "").strip().lower()
+    purpose = request.form.get("purpose", "register")
+    if purpose not in ("register", "reset"):
+        purpose = "register"
+    target = "main.verify" if purpose == "register" else "main.reset_password"
+    if _rate_limited(f"resend:{request.remote_addr}:{email}", 10, 600):
+        flash("Too many attempts. Please wait a few minutes.", "error")
+        return redirect(url_for(target, email=email))
+    if not _mailer().configured:
+        flash("Email service is not configured on this server.", "error")
+        return redirect(url_for(target, email=email)), 503
+    code = None
+    with _engine().begin() as conn:
+        user = _find_user(conn, email)
+        eligible = user is not None and (
+            (purpose == "register" and not user["is_verified"])
+            or (purpose == "reset" and user["is_verified"]))
+        if eligible and not _otp_cooldown_active(conn, user["id"], purpose):
+            code = _issue_otp(conn, user["id"], purpose)
+    if code is not None:
+        try:
+            _mailer().send_otp(email, code, purpose)
+        except (EmailNotConfigured, EmailSendFailed) as exc:
+            flash(str(exc), "error")
+            return redirect(url_for(target, email=email)), 503
+    # Generic wording either way (no account enumeration).
+    flash("If an account needs a code, a new one has been sent. "
+          "Codes can be re-sent once a minute.", "info")
+    return redirect(url_for(target, email=email))
+
+
+# ----------------------------------------------------------------------
+# Login / logout
+# ----------------------------------------------------------------------
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    if g.user is not None:
+        return redirect(url_for("main.dashboard"))
+    if request.method == "GET":
+        return render_template("login.html")
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+    if _rate_limited(f"login:{request.remote_addr}:{email}", 20, 600):
+        flash("Too many login attempts. Please wait a few minutes.",
+              "error")
+        return render_template("login.html", email=email), 429
+    with _engine().begin() as conn:
+        user = _find_user(conn, email)
+        if user is None or not verify_password(
+                password, user["password_hash"]):
+            flash("Invalid email or password.", "error")
+            return render_template("login.html", email=email), 401
+        if not user["is_verified"]:
+            flash("Please verify your email first — we can send you a "
+                  "new code.", "info")
+            return redirect(url_for("main.verify", email=email))
+        token = new_session_token()
+        now = dbmod.utcnow()
+        conn.execute(insert(dbmod.sessions).values(
+            user_id=user["id"], token_hash=hash_token(token),
+            created_at=now,
+            expires_at=now + timedelta(days=_cfg("SESSION_DAYS"))))
+    response = redirect(url_for("main.dashboard"))
+    response.set_cookie(
+        SESSION_COOKIE, token, httponly=True, samesite="Lax",
+        secure=_cfg("COOKIE_SECURE"),
+        max_age=_cfg("SESSION_DAYS") * 86400, path="/")
+    # Rotate the CSRF cookie on login.
+    response.set_cookie(
+        CSRF_COOKIE, secrets.token_urlsafe(32), httponly=False,
+        samesite="Lax", secure=_cfg("COOKIE_SECURE"), path="/")
+    flash(f"Welcome back, {user['name']}.", "success")
+    return response
+
+
+@bp.route("/logout", methods=["POST"])
+def logout():
+    token = request.cookies.get(SESSION_COOKIE, "")
+    if token:
+        with _engine().begin() as conn:
+            conn.execute(delete(dbmod.sessions).where(
+                dbmod.sessions.c.token_hash == hash_token(token)))
+    response = redirect(url_for("main.index"))
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    flash("You have been logged out.", "info")
+    return response
+
+
+# ----------------------------------------------------------------------
+# Forgot / reset password (OTP)
+# ----------------------------------------------------------------------
+@bp.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "GET":
+        return render_template("forgot.html")
+    email = request.form.get("email", "").strip().lower()
+    if _rate_limited(f"forgot:{request.remote_addr}:{email}", 10, 600):
+        flash("Too many attempts. Please wait a few minutes.", "error")
+        return render_template("forgot.html", email=email), 429
+    if not _mailer().configured:
+        return _email_unavailable_response("forgot.html", email=email)
+    code = None
+    with _engine().begin() as conn:
+        user = _find_user(conn, email)
+        if (user is not None and user["is_verified"]
+                and not _otp_cooldown_active(conn, user["id"], "reset")):
+            code = _issue_otp(conn, user["id"], "reset")
+    if code is not None:
+        try:
+            _mailer().send_otp(email, code, "reset")
+        except (EmailNotConfigured, EmailSendFailed) as exc:
+            flash(str(exc), "error")
+            return render_template("forgot.html", email=email), 503
+    flash("If an account exists for that email, a reset code has been "
+          "sent.", "info")
+    return redirect(url_for("main.reset_password", email=email))
+
+
+@bp.route("/reset-password", methods=["GET", "POST"])
+def reset_password():
+    email = (request.values.get("email", "") or "").strip().lower()
+    if request.method == "GET":
+        return render_template("reset.html", email=email)
+    code = request.form.get("code", "").strip()
+    password = request.form.get("password", "")
+    confirm = request.form.get("confirm_password", "")
+    if _rate_limited(f"reset:{request.remote_addr}:{email}", 20, 600):
+        flash("Too many attempts. Please wait a few minutes.", "error")
+        return render_template("reset.html", email=email), 429
+    problem = password_problem(password)
+    if problem is None and password != confirm:
+        problem = "Passwords do not match."
+    if problem:
+        flash(problem, "error")
+        return render_template("reset.html", email=email), 400
+    with _engine().begin() as conn:
+        user = _find_user(conn, email)
+        if user is None or not user["is_verified"]:
+            flash("Incorrect code. Please check and try again.", "error")
+            return render_template("reset.html", email=email), 400
+        error = _verify_otp(conn, user["id"], "reset", code)
+        if error:
+            flash(error, "error")
+            return render_template("reset.html", email=email), 400
+        conn.execute(update(dbmod.users)
+                     .where(dbmod.users.c.id == user["id"])
+                     .values(password_hash=hash_password(password)))
+        # Invalidate every existing session after a password reset.
+        conn.execute(delete(dbmod.sessions).where(
+            dbmod.sessions.c.user_id == user["id"]))
+    flash("Password updated. Please log in with your new password.",
+          "success")
+    return redirect(url_for("main.login"))
+
+
+# ----------------------------------------------------------------------
+# Dashboard + authenticated API
+# ----------------------------------------------------------------------
+@bp.route("/dashboard")
+@login_required_page
+def dashboard():
+    return render_template("dashboard.html", user=g.user,
+                           schema=CANONICAL_SCHEMA)
+
+
+@bp.route("/api/me")
+@login_required_api
+def api_me():
+    return jsonify(user=g.user)
+
+
+@bp.route("/api/imports/upload", methods=["POST"])
+@login_required_api
+def api_upload():
+    uploaded = request.files.get("file")
+    if uploaded is None or not uploaded.filename:
+        return jsonify(error="Please choose a file to upload."), 400
+    data = uploaded.read()
+    settings = Settings(max_upload_mb=float(_cfg("MAX_UPLOAD_MB")))
+    result = process_bytes(uploaded.filename, data, settings)
+    pending_id = str(uuid.uuid4())
+    now = dbmod.utcnow()
+    with _engine().begin() as conn:
+        conn.execute(insert(dbmod.pending_imports).values(
+            id=pending_id, user_id=g.user["id"],
+            filename=result.filename,
+            detected_format=result.detection.detected_format,
+            category=result.category.value,
+            classification_reason=result.classification_reason,
+            rows_json=json.dumps(result.rows, default=str),
+            mapping_json=json.dumps(result.suggested_mapping),
+            validation_json=json.dumps(result.validation.to_dict()),
+            warnings_json=json.dumps(result.warnings),
+            errors_json=json.dumps(result.errors),
+            text_preview=result.text[:4000],
+            created_at=now, expires_at=now + timedelta(hours=2)))
+    preview_rows = result.rows[:200]
+    return jsonify(
+        pending_id=pending_id,
+        filename=result.filename,
+        detected_format=result.detection.detected_format,
+        category=result.category.value,
+        classification_reason=result.classification_reason,
+        columns=result.columns,
+        suggested_mapping=result.suggested_mapping,
+        rows=preview_rows,
+        total_rows=len(result.rows),
+        preview_truncated=len(result.rows) > len(preview_rows),
+        validation=result.validation.to_dict(),
+        warnings=result.warnings,
+        errors=result.errors,
+        detected_parameters=result.detected_parameters,
+        text_preview=result.text[:2000],
+        importable=result.category not in (
+            FileCategory.SOLAR_PANEL_PHOTOGRAPH,
+            FileCategory.UNSUPPORTED_OR_UNRELATED) and bool(result.rows),
+    )
+
+
+@bp.route("/api/imports/<pending_id>/confirm", methods=["POST"])
+@login_required_api
+def api_confirm_import(pending_id: str):
+    payload = request.get_json(silent=True) or {}
+    if payload.get("user_confirmed") is not True:
+        return jsonify(error="Please review the extracted data and tick "
+                             "the confirmation box before importing."), 400
+    edited_rows = payload.get("rows")
+    if edited_rows is not None and not isinstance(edited_rows, list):
+        return jsonify(error="Edited rows must be a list."), 400
+    with _engine().begin() as conn:
+        pending = conn.execute(
+            select(dbmod.pending_imports).where(
+                dbmod.pending_imports.c.id == pending_id,
+                dbmod.pending_imports.c.user_id == g.user["id"])
+        ).mappings().first()
+        if pending is None:
+            return jsonify(error="Import preview not found or expired."), 404
+        expires = pending["expires_at"]
+        if expires.tzinfo is None:
+            from datetime import timezone
+            expires = expires.replace(tzinfo=timezone.utc)
+        if expires <= dbmod.utcnow():
+            conn.execute(delete(dbmod.pending_imports).where(
+                dbmod.pending_imports.c.id == pending_id))
+            return jsonify(error="Import preview expired. "
+                                 "Please upload the file again."), 410
+        category = FileCategory(pending["category"])
+        if category in (FileCategory.SOLAR_PANEL_PHOTOGRAPH,
+                        FileCategory.UNSUPPORTED_OR_UNRELATED):
+            return jsonify(
+                error="This file cannot enter analytics: "
+                      + pending["classification_reason"]), 422
+        original_rows = json.loads(pending["rows_json"])
+        mapping = json.loads(pending["mapping_json"])
+        rows = original_rows
+        if edited_rows:
+            rows = list(original_rows)
+            for index, edited in enumerate(edited_rows[:len(rows)]):
+                if isinstance(edited, dict):
+                    rows[index] = edited
+        # Re-run the real verification gate server-side.
+        from solarpulse.models import DetectionResult, ImportResult
+        result = ImportResult(
+            filename=pending["filename"],
+            detection=DetectionResult(
+                filename=pending["filename"], extension="",
+                detected_format=pending["detected_format"],
+                mime_guess="", size_bytes=0,
+                content_matches_extension=True),
+            category=category,
+            classification_reason=pending["classification_reason"],
+            rows=original_rows, suggested_mapping=mapping)
+        try:
+            standardised, report = verify_and_standardise(
+                result, edited_rows=rows, mapping=mapping,
+                user_confirmed=True)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 422
+        if not report.is_importable:
+            return jsonify(
+                error="Validation failed: " + report.summary(),
+                validation=report.to_dict()), 422
+        import_result = conn.execute(insert(dbmod.imports).values(
+            user_id=g.user["id"], filename=pending["filename"],
+            detected_format=pending["detected_format"],
+            category=pending["category"], status="imported",
+            row_count=len(standardised),
+            validation_summary=report.summary(),
+            created_at=dbmod.utcnow()))
+        import_id = import_result.inserted_primary_key[0]
+        for row in standardised:
+            values = {"user_id": g.user["id"], "import_id": import_id,
+                      "timestamp": row.get("timestamp")}
+            extra = {}
+            for key, value in row.items():
+                if key in dbmod.NUMERIC_READING_FIELDS:
+                    values[key] = value
+                elif key != "timestamp":
+                    extra[key] = value
+            values["extra_json"] = json.dumps(extra, default=str)
+            conn.execute(insert(dbmod.readings).values(**values))
+        conn.execute(delete(dbmod.pending_imports).where(
+            dbmod.pending_imports.c.id == pending_id))
+    return jsonify(ok=True, import_id=import_id,
+                   rows_imported=len(standardised),
+                   validation=report.to_dict())
+
+
+def _user_readings(conn, user_id: int) -> list[dict]:
+    rows = conn.execute(
+        select(dbmod.readings)
+        .where(dbmod.readings.c.user_id == user_id)
+        .order_by(dbmod.readings.c.timestamp, dbmod.readings.c.id)
+    ).mappings().all()
+    out = []
+    for row in rows:
+        item = {"timestamp": row["timestamp"]}
+        for field in dbmod.NUMERIC_READING_FIELDS:
+            item[field] = row[field]
+        out.append(item)
+    return out
+
+
+@bp.route("/api/analytics")
+@login_required_api
+def api_analytics():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"])
+    series = [{"timestamp": r["timestamp"], "power_w": r["power_w"],
+               "irradiance_w_m2": r["irradiance_w_m2"]}
+              for r in rows if r["power_w"] is not None][-200:]
+    return jsonify(
+        summary=summarise(rows),
+        daily_energy=daily_energy(rows),
+        correlation_irradiance_power=correlation(
+            rows, "irradiance_w_m2", "power_w"),
+        prediction=predict_power(rows),
+        series=series,
+    )
+
+
+@bp.route("/api/history")
+@login_required_api
+def api_history():
+    with _engine().connect() as conn:
+        rows = conn.execute(
+            select(dbmod.imports)
+            .where(dbmod.imports.c.user_id == g.user["id"])
+            .order_by(dbmod.imports.c.id.desc()).limit(50)
+        ).mappings().all()
+    return jsonify(imports=[{
+        "id": r["id"], "filename": r["filename"],
+        "detected_format": r["detected_format"],
+        "category": r["category"], "status": r["status"],
+        "row_count": r["row_count"],
+        "validation_summary": r["validation_summary"],
+        "created_at": r["created_at"].isoformat()
+        if r["created_at"] else None,
+    } for r in rows])

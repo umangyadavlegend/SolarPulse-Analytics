@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Dashboard &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<section class="dashboard-head">
+  <h1>Dashboard</h1>
+  <p class="muted">Signed in as {{ user.name }} ({{ user.email }})</p>
+</section>
+
+<section class="card">
+  <h2>Import solar data</h2>
+  <p>Supported: CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF,
+  DOCX, JPG, JPEG, PNG, WEBP. Extracted data is shown for your review first;
+  nothing is imported until you confirm it.</p>
+  <div id="drop-zone" class="drop-zone" tabindex="0">
+    <p>Drag and drop a file here, or</p>
+    <label class="button" for="file-input">Choose file</label>
+    <input id="file-input" type="file" hidden
+      accept=".csv,.xlsx,.xls,.json,.xml,.parquet,.txt,.tsv,.md,.markdown,.pdf,.docx,.jpg,.jpeg,.png,.webp">
+  </div>
+  <p id="upload-status" class="muted" role="status"></p>
+  <div id="preview" hidden>
+    <h3 id="preview-title"></h3>
+    <p id="preview-meta"></p>
+    <div id="preview-warnings"></div>
+    <div id="preview-validation"></div>
+    <div class="table-wrap"><table id="preview-table"></table></div>
+    <pre id="preview-text" hidden></pre>
+    <label class="confirm-label">
+      <input type="checkbox" id="confirm-checkbox">
+      I have reviewed this extracted data and confirm it is correct to import.
+    </label>
+    <button id="confirm-button" class="button" type="button">Confirm import</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Your analytics</h2>
+  <div id="analytics-empty" class="muted">No verified readings yet. Import a file above to see analytics from your own data.</div>
+  <div id="analytics" hidden>
+    <div id="analytics-kpis" class="kpis"></div>
+    <div id="chart" aria-label="Power output chart"></div>
+    <div id="analytics-details"></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Import history</h2>
+  <div id="history" class="muted">Loading&hellip;</div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

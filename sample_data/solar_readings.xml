@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<solar_readings>
+  <reading>
+    <timestamp>2026-12-15 06:00:00</timestamp>
+    <irradiance_w_m2>25.3</irradiance_w_m2>
+    <temperature_c>24.0</temperature_c>
+    <humidity_pct>68</humidity_pct>
+    <wind_speed_ms>2.1</wind_speed_ms>
+    <voltage_v>34.16</voltage_v>
+    <current_a>0.54</current_a>
+    <power_w>20.7</power_w>
+    <energy_kwh>0.021</energy_kwh>
+  </reading>
+  <reading>
+    <timestamp>2026-12-15 07:00:00</timestamp>
+    <irradiance_w_m2>66.3</irradiance_w_m2>
+    <temperature_c>24.9</temperature_c>
+    <humidity_pct>66</humidity_pct>
+    <wind_speed_ms>2.7</wind_speed_ms>
+    <voltage_v>34.42</voltage_v>
+    <current_a>1.43</current_a>
+    <power_w>54.4</power_w>
+    <energy_kwh>0.054</energy_kwh>
+  </reading>
+  <reading>
+    <timestamp>2026-12-15 08:00:00</timestamp>
+    <irradiance_w_m2>149.5</irradiance_w_m2>
+    <temperature_c>25.8</temperature_c>
+    <humidity_pct>64</humidity_pct>
+    <wind_speed_ms>1.8</wind_speed_ms>
+    <voltage_v>34.94</voltage_v>
+    <current_a>3.23</current_a>
+    <power_w>122.6</power_w>
+    <energy_kwh>0.123</energy_kwh>
+  </reading>
+  <reading>
+    <timestamp>2026-12-15 09:00:00</timestamp>
+    <irradiance_w_m2>290.9</irradiance_w_m2>
+    <temperature_c>26.7</temperature_c>
+    <humidity_pct>62</humidity_pct>
+    <wind_speed_ms>2.4</wind_speed_ms>
+    <voltage_v>35.84</voltage_v>
+    <current_a>6.28</current_a>
+    <power_w>238.5</power_w>
+    <energy_kwh>0.238</energy_kwh>
+  </reading>
+  <reading>
+    <timestamp>2026-12-15 10:00:00</timestamp>
+    <irradiance_w_m2>488.2</irradiance_w_m2>
+    <temperature_c>27.6</temperature_c>
+    <humidity_pct>60</humidity_pct>
+    <wind_speed_ms>1.5</wind_speed_ms>
+    <voltage_v>37.08</voltage_v>
+    <current_a>10.53</current_a>
+    <power_w>400.3</power_w>
+    <energy_kwh>0.4</energy_kwh>
+  </reading>
+  <reading>
+    <timestamp>2026-12-15 11:00:00</timestamp>
+    <irradiance_w_m2>706.7</irradiance_w_m2>
+    <temperature_c>28.5</temperature_c>
+    <humidity_pct>58</humidity_pct>
+    <wind_speed_ms>2.1</wind_speed_ms>
+    <voltage_v>38.46</voltage_v>
+    <current_a>15.25</current_a>
+    <power_w>579.5</power_w>
+    <energy_kwh>0.58</energy_kwh>
+  </reading>
+</solar_readings>

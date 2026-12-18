@@ -1,0 +1,115 @@
+{
+  "site": "Rooftop Array A",
+  "readings": [
+    {
+      "timestamp": "2026-12-15 06:00:00",
+      "irradiance_w_m2": 25.3,
+      "temperature_c": 24.0,
+      "humidity_pct": 68,
+      "wind_speed_ms": 2.1,
+      "voltage_v": 34.16,
+      "current_a": 0.54,
+      "power_w": 20.7,
+      "energy_kwh": 0.021
+    },
+    {
+      "timestamp": "2026-12-15 07:00:00",
+      "irradiance_w_m2": 66.3,
+      "temperature_c": 24.9,
+      "humidity_pct": 66,
+      "wind_speed_ms": 2.7,
+      "voltage_v": 34.42,
+      "current_a": 1.43,
+      "power_w": 54.4,
+      "energy_kwh": 0.054
+    },
+    {
+      "timestamp": "2026-12-15 08:00:00",
+      "irradiance_w_m2": 149.5,
+      "temperature_c": 25.8,
+      "humidity_pct": 64,
+      "wind_speed_ms": 1.8,
+      "voltage_v": 34.94,
+      "current_a": 3.23,
+      "power_w": 122.6,
+      "energy_kwh": 0.123
+    },
+    {
+      "timestamp": "2026-12-15 09:00:00",
+      "irradiance_w_m2": 290.9,
+      "temperature_c": 26.7,
+      "humidity_pct": 62,
+      "wind_speed_ms": 2.4,
+      "voltage_v": 35.84,
+      "current_a": 6.28,
+      "power_w": 238.5,
+      "energy_kwh": 0.238
+    },
+    {
+      "timestamp": "2026-12-15 10:00:00",
+      "irradiance_w_m2": 488.2,
+      "temperature_c": 27.6,
+      "humidity_pct": 60,
+      "wind_speed_ms": 1.5,
+      "voltage_v": 37.08,
+      "current_a": 10.53,
+      "power_w": 400.3,
+      "energy_kwh": 0.4
+    },
+    {
+      "timestamp": "2026-12-15 11:00:00",
+      "irradiance_w_m2": 706.7,
+      "temperature_c": 28.5,
+      "humidity_pct": 58,
+      "wind_speed_ms": 2.1,
+      "voltage_v": 38.46,
+      "current_a": 15.25,
+      "power_w": 579.5,
+      "energy_kwh": 0.58
+    },
+    {
+      "timestamp": "2026-12-15 12:00:00",
+      "irradiance_w_m2": 882.3,
+      "temperature_c": 29.4,
+      "humidity_pct": 56,
+      "wind_speed_ms": 2.7,
+      "voltage_v": 39.57,
+      "current_a": 19.04,
+      "power_w": 723.5,
+      "energy_kwh": 0.724
+    },
+    {
+      "timestamp": "2026-12-15 13:00:00",
+      "irradiance_w_m2": 950.0,
+      "temperature_c": 30.3,
+      "humidity_pct": 54,
+      "wind_speed_ms": 1.8,
+      "voltage_v": 40.0,
+      "current_a": 20.5,
+      "power_w": 779.0,
+      "energy_kwh": 0.779
+    },
+    {
+      "timestamp": "2026-12-15 14:00:00",
+      "irradiance_w_m2": 882.3,
+      "temperature_c": 31.2,
+      "humidity_pct": 52,
+      "wind_speed_ms": 2.4,
+      "voltage_v": 39.57,
+      "current_a": 19.04,
+      "power_w": 723.5,
+      "energy_kwh": 0.724
+    },
+    {
+      "timestamp": "2026-12-15 15:00:00",
+      "irradiance_w_m2": 706.7,
+      "temperature_c": 32.1,
+      "humidity_pct": 50,
+      "wind_speed_ms": 1.5,
+      "voltage_v": 38.46,
+      "current_a": 15.25,
+      "power_w": 579.5,
+      "energy_kwh": 0.58
+    }
+  ]
+}

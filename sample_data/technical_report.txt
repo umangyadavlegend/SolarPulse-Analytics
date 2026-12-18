@@ -1,0 +1,19 @@
+SolarPulse Rooftop Array A — Technical Report
+Date: 2026-12-15
+
+System overview
+---------------
+Monocrystalline photovoltaic modules with MPPT inverter.
+Rated power: 820 W
+Panel efficiency: 21.4 %
+Voltage: 40.1 V
+Current: 20.4 A
+Irradiance: 950 W/m2
+Temperature: 31.5 C
+Humidity: 45 %
+Wind speed: 2.4 m/s
+Energy: 5.62 kWh
+
+Observations: output tracked irradiance closely through midday.
+A photograph of the array alone cannot confirm these electrical
+measurements; they were recorded by the inverter logger.

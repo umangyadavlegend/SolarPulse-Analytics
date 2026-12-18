@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Forgot password &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <h1>Forgot your password?</h1>
+  <p>Enter your account email and we will send a 6-digit reset code.</p>
+  <form method="post" action="{{ url_for('main.forgot_password') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Email
+      <input name="email" type="email" autocomplete="email" required value="{{ email or '' }}">
+    </label>
+    <button class="button button-block" type="submit">Send reset code</button>
+  </form>
+  <p class="muted"><a href="{{ url_for('main.login') }}">Back to log in</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <h1>{{ code }}</h1>
+  <p>{{ message }}</p>
+  <p><a class="button" href="{{ url_for('main.index') }}">Go to homepage</a></p>
+</section>
+{% endblock %}

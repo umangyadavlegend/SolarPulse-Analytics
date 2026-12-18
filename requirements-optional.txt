@@ -1,0 +1,7 @@
+# Optional extras: Parquet, OCR preprocessing, scikit-learn ML.
+# The web application does not need these; extractors degrade gracefully.
+pyarrow>=15.0
+pytesseract>=0.3.13
+opencv-python>=4.9
+scikit-learn>=1.4
+pandas>=2.0

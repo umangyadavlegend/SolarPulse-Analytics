@@ -527,3 +527,92 @@ details summary { cursor: pointer; font-weight: 650; margin: .8rem 0; }
   .charts-grid { grid-template-columns: 1fr; }
   .chart-card { padding: .85rem; }
 }
+
+/* ---------- Innovative features ---------- */
+.nav-dropdown { position: relative; display: inline-flex; }
+.nav-menu {
+  position: absolute; top: calc(100% + .45rem); right: 0; z-index: 60;
+  display: flex; flex-direction: column; min-width: 230px;
+  background: var(--navy-2); border: 1px solid rgba(255,255,255,.14);
+  border-radius: 12px; padding: .45rem; box-shadow: var(--shadow-lg);
+}
+.nav-menu[hidden] { display: none; }
+.nav-menu a { padding: .5rem .7rem; border-radius: 8px; }
+.footer-install { color: var(--accent-strong); font-weight: 650; }
+.anchor-chips {
+  display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 1.1rem;
+}
+.anchor-chips a {
+  text-decoration: none; font-weight: 600; font-size: .88rem;
+  color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: .32rem .8rem; box-shadow: var(--shadow);
+}
+.anchor-chips a:hover { border-color: var(--accent); color: var(--accent-strong); }
+.sim-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1rem; margin: 1rem 0;
+}
+.sim-grid label { display: flex; flex-direction: column; gap: .35rem; font-weight: 600; }
+.sim-grid label span { color: var(--accent-strong); }
+.sim-grid input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px; }
+.sim-check { flex-direction: row !important; align-items: center; }
+.sim-check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.sim-bar-row {
+  display: grid; grid-template-columns: 90px 1fr 130px;
+  align-items: center; gap: .7rem; margin: .35rem 0;
+}
+.sim-bar-track {
+  height: 16px; border-radius: 999px; overflow: hidden;
+  background: var(--surface-3); border: 1px solid var(--border);
+}
+.sim-bar-fill { height: 100%; border-radius: 999px; transition: width .35s ease; }
+.sim-bar-base { background: var(--muted); }
+.sim-bar-scenario { background: var(--accent-grad); }
+.health-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 1rem; margin: .8rem 0;
+}
+.health-card, .rec-card, .map-detail-card {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 1rem;
+}
+.health-head {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: .6rem; margin-bottom: .5rem;
+}
+.health-grade {
+  font-weight: 800; border-radius: 999px; padding: .15rem .7rem;
+  background: var(--accent-soft); color: var(--accent-strong);
+  border: 1px solid var(--warn-border); white-space: nowrap;
+}
+.grade-A { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-border); }
+.grade-D, .grade-E { background: var(--err-bg); color: var(--err); border-color: var(--err-border); }
+.health-fill { background: linear-gradient(90deg, #0ea5e9, #22c55e); }
+.health-card ul, .rec-card ul { margin: .4rem 0; padding-left: 1.15rem; }
+.health-actions { color: var(--text-2); font-weight: 550; }
+.plant-map { width: 100%; max-width: 520px; height: auto; display: block; margin: 0 auto; }
+.india-shape {
+  fill: var(--accent-soft); stroke: var(--accent);
+  stroke-width: 2; stroke-linejoin: round;
+}
+.map-marker { stroke: var(--surface); stroke-width: 2.5; cursor: pointer; }
+.map-marker:focus { outline: none; stroke: var(--accent-strong); stroke-width: 4; }
+.marker-good { fill: #22c55e; }
+.marker-average { fill: #f59e0b; }
+.marker-attention { fill: #ef4444; }
+.marker-unknown { fill: #94a3b8; }
+.map-label { fill: var(--text); font-size: 15px; font-weight: 650; }
+.map-detail-card { margin-top: .8rem; }
+.champion-banner {
+  background: var(--accent-soft); border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm); padding: .7rem 1rem; font-weight: 700;
+}
+.rec-card { margin: .8rem 0; }
+.forecast-prediction { font-size: 1.08rem; font-weight: 750; color: var(--accent-strong); }
+@media (max-width: 900px) {
+  .nav-dropdown { flex-direction: column; align-items: flex-start; }
+  .nav-menu { position: static; box-shadow: none; border: none;
+    background: transparent; padding: .2rem 0 .2rem 1rem; }
+  .sim-bar-row { grid-template-columns: 76px 1fr 104px; }
+}

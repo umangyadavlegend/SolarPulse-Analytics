@@ -1160,6 +1160,356 @@ class WebAppTestCase(unittest.TestCase):
         self.assertIn("Alerts and reports", faq)
 
 
+    # -- innovative features -------------------------------------------
+    def _innovate_csv(self):
+        lines = ["timestamp,Plant ID,Location,irradiance_w_m2,"
+                 "temperature_c,humidity_pct,wind_speed_ms,power_w,"
+                 "energy_kwh,panel_efficiency_pct"]
+        plants = [("SP001", "Bhopal", 20.0, 1.0),
+                  ("SP002", "Chennai", 18.0, 0.9),
+                  ("SP003", "Lucknow", 12.0, 0.55),
+                  ("SP004", "Atlantis", 17.0, 0.85)]
+        for day in range(1, 11):
+            irr = 500 + day * 20
+            for plant, city, eff, factor in plants:
+                energy = round(irr * 0.02 * factor, 4)
+                lines.append(
+                    f"2026-01-{day:02d} 12:00,{plant},{city},{irr},"
+                    f"30,50,3,{energy * 100},{energy},{eff}")
+        return ("\n".join(lines) + "\n").encode()
+
+    def test_simulator_impact_and_settings(self):
+        self.login_user(self.client)
+        token = self.csrf_cookie(self.client)
+        # No data: honest refusal, manual baseline works.
+        r = self.client.post("/api/simulate", json={},
+                             headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertFalse(r.get_json()["ok"])
+        r = self.client.post(
+            "/api/simulate",
+            json={"manual_baseline_kwh": 100,
+                  "additional_panels_pct": 100},
+            headers={"X-CSRF-Token": token})
+        data = r.get_json()
+        self.assertTrue(data["ok"])
+        self.assertAlmostEqual(data["scenario"]["daily_kwh"], 200.0)
+        self.assertAlmostEqual(data["scenario"]["delta_pct"], 100.0)
+        # +100% panels but 50% soiling cancels out.
+        r = self.client.post(
+            "/api/simulate",
+            json={"manual_baseline_kwh": 100,
+                  "additional_panels_pct": 100, "soiling_pct": 50},
+            headers={"X-CSRF-Token": token})
+        self.assertAlmostEqual(
+            r.get_json()["scenario"]["daily_kwh"], 100.0)
+        # Cleaning removes the soiling loss.
+        r = self.client.post(
+            "/api/simulate",
+            json={"manual_baseline_kwh": 100, "soiling_pct": 50,
+                  "cleaning": True},
+            headers={"X-CSRF-Token": token})
+        self.assertAlmostEqual(
+            r.get_json()["scenario"]["daily_kwh"], 100.0)
+        r = self.client.post(
+            "/api/simulate", json={"cloud_cover_pct": 500},
+            headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn(self.app.test_client().post(
+            "/api/simulate", json={}).status_code, (400, 401))
+        # Impact empty -> honest; after import, math checks out.
+        self.assertFalse(self.client.get("/api/impact").get_json()["ok"])
+        self._import_bytes(self.client, self._innovate_csv())
+        impact = self.client.get("/api/impact").get_json()
+        self.assertTrue(impact["ok"], impact)
+        total = impact["total_energy_kwh"]
+        self.assertGreater(total, 0)
+        self.assertAlmostEqual(impact["co2_avoided_kg"],
+                               round(total * 0.82, 2), places=2)
+        self.assertAlmostEqual(impact["money_saved_inr"],
+                               round(total * 8.0, 2), places=2)
+        self.assertTrue(impact["assumptions"])
+        # Simulator now uses verified baseline.
+        r = self.client.post("/api/simulate", json={},
+                             headers={"X-CSRF-Token": token})
+        data = r.get_json()
+        self.assertTrue(data["ok"])
+        self.assertIn("verified average", data["baseline_source"])
+        self.assertAlmostEqual(data["scenario"]["delta_pct"], 0.0)
+        # Settings persist per user and drive impact.
+        r = self.client.post(
+            "/api/settings",
+            json={"tariff_inr_per_kwh": 10, "co2_kg_per_kwh": 0.5},
+            headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 200, r.data)
+        settings = self.client.get("/api/settings").get_json()["settings"]
+        self.assertEqual(settings["tariff_inr_per_kwh"], 10)
+        impact = self.client.get("/api/impact").get_json()
+        self.assertAlmostEqual(impact["money_saved_inr"],
+                               round(total * 10, 2), places=2)
+        r = self.client.post(
+            "/api/settings",
+            json={"tariff_inr_per_kwh": 999, "co2_kg_per_kwh": 0.5},
+            headers={"X-CSRF-Token": token})
+        self.assertEqual(r.status_code, 400)
+        other = self.app.test_client()
+        self.login_user(other, email="other@example.com")
+        other_settings = other.get("/api/settings").get_json()["settings"]
+        self.assertEqual(other_settings["tariff_inr_per_kwh"], 8.0)
+
+    def test_health_map_leaderboard_recommendations(self):
+        self.login_user(self.client)
+        self.assertFalse(
+            self.client.get("/api/health-scores").get_json()["ok"])
+        self._import_bytes(self.client, self._innovate_csv())
+        health = self.client.get("/api/health-scores").get_json()
+        self.assertTrue(health["ok"], health)
+        self.assertEqual(len(health["groups"]), 4)
+        scores = [g["score"] for g in health["groups"]]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        worst = health["groups"][-1]
+        self.assertEqual(worst["name"], "SP003")
+        self.assertTrue(worst["reasons"] and worst["actions"])
+        self.assertIn(worst["grade"], "ABCDE")
+        self.assertIn("Heuristic", health["method"])
+
+        map_data = self.client.get("/api/map").get_json()
+        cities = {m["location"] for m in map_data["markers"]}
+        self.assertEqual(cities, {"Bhopal", "Chennai", "Lucknow"})
+        bhopal = [m for m in map_data["markers"]
+                  if m["location"] == "Bhopal"][0]
+        self.assertAlmostEqual(bhopal["lat"], 23.26, places=1)
+        self.assertEqual(bhopal["performance"], "good")
+        unknown = map_data["unknown_locations"]
+        self.assertEqual(len(unknown), 1)
+        self.assertEqual(unknown[0]["location"], "Atlantis")
+
+        board = self.client.get("/api/leaderboard").get_json()
+        self.assertTrue(board["ok"])
+        self.assertEqual(board["entries"][0]["name"], "SP001")
+        self.assertEqual(board["entries"][0]["medal"], "🥇")
+        self.assertEqual(board["weekly_champion"]["name"], "SP001")
+        all_badges = " ".join(
+            b for e in board["entries"] for b in e["badges"])
+        self.assertIn("Peak Performer", all_badges)
+        self.assertIn("Most Efficient", all_badges)
+
+        recs = self.client.get("/api/recommendations").get_json()
+        self.assertTrue(recs["ok"], recs)
+        self.assertGreaterEqual(len(recs["recommendations"]), 2)
+        priorities = [r["priority"] for r in recs["recommendations"]]
+        self.assertEqual(priorities,
+                         list(range(1, len(priorities) + 1)))
+        for rec in recs["recommendations"]:
+            self.assertTrue(rec["method"])
+            self.assertIn(rec["confidence"], ("High", "Medium", "Low"))
+        titles = " ".join(r["title"] for r in recs["recommendations"])
+        self.assertIn("SP003", titles)
+        for path in ("/api/health-scores", "/api/map",
+                     "/api/leaderboard", "/api/recommendations",
+                     "/api/impact", "/api/forecast",
+                     "/api/photo-analysis", "/api/settings"):
+            self.assertEqual(
+                self.app.test_client().get(path).status_code, 401, path)
+
+    def test_weather_forecast_mocked(self):
+        from datetime import date, timedelta
+        from unittest import mock
+        from webapp import forecast as forecastmod
+        self.login_user(self.client)
+        self._import_bytes(self.client, self._innovate_csv())
+        today = date.today()
+        times, radiation = [], []
+        for offset in (0, 1):
+            day = (today + timedelta(days=offset)).isoformat()
+            for hour in range(24):
+                times.append(f"{day}T{hour:02d}:00")
+                radiation.append(600.0 if 8 <= hour <= 16 else 0.0)
+        payload = {"hourly": {
+            "time": times,
+            "shortwave_radiation": radiation,
+            "temperature_2m": [30.0] * 48,
+            "relative_humidity_2m": [50.0] * 48,
+            "wind_speed_10m": [10.8] * 48,  # km/h -> 3 m/s
+            "cloud_cover": [20.0] * 48,
+        }}
+        forecastmod._cache.clear()
+        with mock.patch.object(forecastmod, "_http_get_json",
+                               return_value=payload) as fetch:
+            data = self.client.get("/api/forecast").get_json()
+        self.assertTrue(fetch.called)
+        self.assertTrue(data["ok"], data)
+        locations = {loc["location"] for loc in data["locations"]}
+        self.assertTrue({"Bhopal", "Chennai", "Lucknow"} <= locations)
+        first = data["locations"][0]
+        self.assertEqual(first["weather"]["irradiance_w_m2"], 600.0)
+        self.assertEqual(first["weather"]["wind_speed_ms"], 3.0)
+        self.assertIn("Open-Meteo", first["weather"]["source"])
+        self.assertIsNotNone(first["prediction"])
+        self.assertLessEqual(first["prediction"]["low"],
+                             first["prediction"]["value"])
+        self.assertGreaterEqual(first["prediction"]["high"],
+                                first["prediction"]["value"])
+        # Explicit city + unknown city.
+        forecastmod._cache.clear()
+        with mock.patch.object(forecastmod, "_http_get_json",
+                               return_value=payload):
+            data = self.client.get(
+                "/api/forecast?city=Delhi").get_json()
+        self.assertEqual(data["locations"][0]["location"], "Delhi")
+        data = self.client.get("/api/forecast?city=Atlantis").get_json()
+        self.assertFalse(data["ok"])
+        self.assertIn("not in the built-in city list", data["message"])
+        # Network failure: honest fallback, nothing invented.
+        forecastmod._cache.clear()
+        with mock.patch.object(forecastmod, "_http_get_json",
+                               side_effect=OSError("down")):
+            data = self.client.get(
+                "/api/forecast?city=Delhi").get_json()
+        self.assertFalse(data["ok"])
+        self.assertIn("unreachable",
+                      data["locations"][0]["message"])
+
+    def test_panel_photo_analysis(self):
+        from PIL import Image, ImageDraw
+        self.login_user(self.client)
+        token = self.csrf_cookie(self.client)
+        img = Image.new("RGB", (320, 240), (25, 60, 160))
+        draw = ImageDraw.Draw(img)
+        for x in range(0, 320, 40):
+            draw.line([x, 0, x, 240], fill=(180, 210, 255), width=3)
+        for y in range(0, 240, 40):
+            draw.line([0, y, 320, y], fill=(180, 210, 255), width=3)
+        draw.rectangle([0, 180, 320, 240], fill=(150, 105, 60))
+        buffer = io.BytesIO()
+        img.save(buffer, format="PNG")
+        response = self.client.post(
+            "/api/photo-analysis",
+            data={"photo": (io.BytesIO(buffer.getvalue()), "panel.png"),
+                  "plant": "SP001"},
+            headers={"X-CSRF-Token": token},
+            content_type="multipart/form-data")
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.get_json()
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["plant"], "SP001")
+        self.assertGreater(result["metrics"]["dust_like_pct"], 5)
+        self.assertGreater(result["metrics"]["blue_panel_pct"], 20)
+        self.assertIn("not electrical data", result["disclaimer"])
+        self.assertIn("not stored", result["disclaimer"])
+        history = self.client.get("/api/photo-analysis").get_json()
+        self.assertEqual(len(history["history"]), 1)
+        self.assertEqual(history["history"][0]["plant"], "SP001")
+        # Other user sees none of it.
+        other = self.app.test_client()
+        self.login_user(other, email="other@example.com")
+        self.assertEqual(
+            other.get("/api/photo-analysis").get_json()["history"], [])
+        # Invalid file rejected; auth enforced.
+        response = self.client.post(
+            "/api/photo-analysis",
+            data={"photo": (io.BytesIO(b"not an image"), "x.png")},
+            headers={"X-CSRF-Token": token},
+            content_type="multipart/form-data")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(self.app.test_client().post(
+            "/api/photo-analysis", data={}).status_code, (400, 401))
+
+    def test_pwa_voice_and_innovate_controls(self):
+        self.login_user(self.client)
+        manifest = self.client.get("/static/manifest.webmanifest")
+        self.assertEqual(manifest.status_code, 200)
+        manifest_data = json.loads(manifest.get_data(as_text=True))
+        self.assertEqual(manifest_data["name"], "SolarPulse Analytics")
+        self.assertEqual(manifest_data["display"], "standalone")
+        self.assertTrue(manifest_data["icons"])
+        sw = self.client.get("/sw.js")
+        self.assertEqual(sw.status_code, 200)
+        self.assertEqual(sw.headers.get("Service-Worker-Allowed"), "/")
+        sw_text = sw.get_data(as_text=True)
+        self.assertIn("/api/", sw_text)
+        self.assertIn("never cached", sw_text)
+        self.assertEqual(self.client.get("/offline").status_code, 200)
+        icon = self.client.get("/icons/icon-192.png")
+        self.assertEqual(icon.status_code, 200)
+        self.assertEqual(icon.content_type, "image/png")
+        self.assertTrue(icon.data.startswith(b"\x89PNG"))
+        self.assertEqual(
+            self.client.get("/icons/icon-999.png").status_code, 404)
+
+        dashboard = self.client.get("/dashboard").get_data(as_text=True)
+        ids = re.findall(r'id="([^"]+)"', dashboard)
+        self.assertEqual(len(ids), len(set(ids)),
+                         [i for i in ids if ids.count(i) > 1])
+        for element_id in (
+                "twin", "sim-additional_panels_pct", "sim-cleaning",
+                "twin-result", "impact", "impact-body",
+                "impact-tariff", "impact-card-button", "health",
+                "health-body", "plant-map", "map-body", "leaderboard",
+                "leaderboard-body", "recommendations",
+                "recommendations-body", "forecast", "forecast-form",
+                "forecast-body", "photo", "photo-form", "photo-input",
+                "photo-history", "voice-button", "speak-toggle",
+                "innovate-toggle", "innovate-menu",
+                "install-app-button"):
+            self.assertIn(f'id="{element_id}"', dashboard, element_id)
+        self.assertIn('rel="manifest"', dashboard)
+        for href in ("/dashboard#twin", "/dashboard#impact",
+                     "/dashboard#health", "/dashboard#plant-map",
+                     "/dashboard#leaderboard",
+                     "/dashboard#recommendations",
+                     "/dashboard#forecast", "/dashboard#photo"):
+            self.assertIn(f'href="{href}"', dashboard, href)
+        js = self.client.get("/static/innovate.js").get_data(as_text=True)
+        for token in ("/api/simulate", "/api/impact", "/api/settings",
+                      "/api/health-scores", "/api/map",
+                      "/api/leaderboard", "/api/recommendations",
+                      "/api/forecast", "/api/photo-analysis",
+                      "SpeechRecognition", "speechSynthesis",
+                      "INDIA_OUTLINE", "downloadAchievementCard",
+                      "refreshInnovate"):
+            self.assertIn(token, js, token)
+        pwa_js = self.client.get("/static/pwa.js").get_data(as_text=True)
+        self.assertIn("serviceWorker", pwa_js)
+        self.assertIn("beforeinstallprompt", pwa_js)
+        css = self.client.get("/static/styles.css").get_data(as_text=True)
+        for token in (".nav-menu", ".anchor-chips", ".health-card",
+                      ".plant-map", ".marker-good", ".rec-card"):
+            self.assertIn(token, css, token)
+        faq = self.client.get("/faq").get_data(as_text=True)
+        for token in ("Solar Twin", "carbon and money",
+                      "weather forecast", "install SolarPulse",
+                      "Panel Photo Analysis"):
+            self.assertIn(token, faq, token)
+
+    def test_ai_answers_innovative_features(self):
+        self.login_user(self.client)
+        token = self.csrf_cookie(self.client)
+        self._import_bytes(self.client, self._innovate_csv())
+
+        def ask(question):
+            r = self.client.post(
+                "/api/help", json={"question": question},
+                headers={"X-CSRF-Token": token})
+            self.assertEqual(r.status_code, 200, r.data)
+            return r.get_json()["answer"]
+
+        self.assertIn("health scores",
+                      ask("What is my panel health score?").lower())
+        self.assertIn("CO₂", ask("How much CO2 have I avoided?"))
+        self.assertIn("recommendations",
+                      ask("What should I improve first?").lower())
+        self.assertIn("Solar Twin",
+                      ask("How does the what-if simulator work?"))
+        self.assertIn("not electrical data",
+                      ask("Analyse a panel photo for dust"))
+        self.assertIn("Install button",
+                      ask("How do I install the app on my phone?"))
+        self.assertIn("Leaderboard", ask("Show the leaderboard"))
+        self.assertIn("Open-Meteo",
+                      ask("What is the weather forecast?"))
+
+
 class BrevoMailerTestCase(unittest.TestCase):
     """Brevo HTTPS API mailer (Render free tier blocks SMTP ports)."""
 

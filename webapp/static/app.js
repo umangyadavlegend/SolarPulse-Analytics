@@ -808,6 +808,7 @@ function reportButtons() {
 async function refreshDashboard() {
   await Promise.all([loadAnalytics(), loadHistory(), loadInsights(),
     loadCharts(), loadAlerts(), loadPrediction()]);
+  if (window.refreshInnovate) window.refreshInnovate();
 }
 
 async function loadAnalytics() {

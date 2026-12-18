@@ -120,6 +120,30 @@ alert_dismissals = Table(
 Index("ix_alert_dismissals_user_key", alert_dismissals.c.user_id,
       alert_dismissals.c.alert_key, unique=True)
 
+# Per-user impact settings (tariff / CO2 factor). New table only,
+# created by create_all on existing DBs; defaults apply when absent.
+user_settings = Table(
+    "user_settings", metadata,
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"),
+           primary_key=True),
+    Column("tariff_inr_per_kwh", Float, nullable=False, default=8.0),
+    Column("co2_kg_per_kwh", Float, nullable=False, default=0.82),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+# Panel photo visual-analysis results. The raw photo is never stored,
+# only the heuristic result JSON. New table only (create_all-safe).
+photo_analyses = Table(
+    "photo_analyses", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"),
+           nullable=False, index=True),
+    Column("plant", String(80), nullable=False, default=""),
+    Column("filename", String(255), nullable=False, default=""),
+    Column("result_json", Text, nullable=False, default="{}"),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
 # Composite indexes for the hot per-user queries (analytics, history,
 # delete, export). create_all builds them on fresh DBs; make_engine also
 # tries CREATE INDEX IF NOT EXISTS so existing production tables gain

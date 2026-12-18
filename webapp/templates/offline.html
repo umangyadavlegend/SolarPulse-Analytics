@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Offline &mdash; SolarPulse Analytics{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>&#128246; You are offline</h1>
+  <p>SolarPulse needs a connection for your live dashboard, imports
+  and analytics &mdash; your data is never cached on this device by
+  the app shell. Check your connection and try again.</p>
+  <p><a class="button" href="{{ url_for('main.dashboard') }}">
+    Retry dashboard</a></p>
+</section>
+{% endblock %}

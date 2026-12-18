@@ -121,6 +121,81 @@
   verified data.</p>
   </details>
 
+
+  <details>
+    <summary>What is the Solar Twin simulator?</summary>
+    <p>A what-if model of your plant. Sliders for extra panels, tilt,
+    dust, cloud, temperature and cleaning estimate daily/monthly
+    energy and &#8377; change from your verified average baseline
+    (or a manual baseline you type). Formulas and assumptions are
+    shown in the section &mdash; it is an estimate, not a
+    measurement or guarantee.</p>
+  </details>
+
+  <details>
+    <summary>How are carbon and money savings calculated?</summary>
+    <p>From your verified total energy only: CO&#8322; avoided uses
+    an editable kg/kWh factor (default 0.82, an India grid-average
+    assumption), trees use 21 kg CO&#8322; per tree per year, homes
+    use 900 kWh per home per year, and money uses your editable
+    tariff (default &#8377;8/kWh). Change the factors in the
+    Carbon &amp; Money section; they are saved to your account. You
+    can also download a shareable achievement card PNG.</p>
+  </details>
+
+  <details>
+    <summary>What do health scores, the map, leaderboard and
+    recommendations mean?</summary>
+    <p><strong>Health score</strong> (0&ndash;100, grade A&ndash;E) is a
+    heuristic from efficiency, output per unit sunlight, reading
+    stability and data completeness, with reasons and actions &mdash;
+    not a certified inspection. The <strong>Plant Map</strong> is a
+    stylised India map (no external tiles) colouring plants by
+    performance vs your fleet median. The <strong>Leaderboard</strong>
+    ranks plants with medals, badges, good-day streaks and a weekly
+    champion. <strong>Smart Recommendations</strong> rank actions by
+    estimated &#8377;/month gain, each with effort, confidence and
+    method &mdash; verify on site before spending.</p>
+  </details>
+
+  <details>
+    <summary>How does the weather forecast work?</summary>
+    <p>The server fetches tomorrow's forecast from Open-Meteo (free,
+    no key) for your plant cities &mdash; or a city you enter &mdash;
+    and feeds daylight-average irradiance, temperature, humidity and
+    wind into your own ML model. The estimate shows an uncertainty
+    range from the model's held-out error. If the weather service is
+    unreachable, SolarPulse says so instead of inventing a forecast.</p>
+  </details>
+
+  <details>
+    <summary>Can I ask the AI Assistant by voice?</summary>
+    <p>Yes &mdash; tap <strong>Voice</strong> next to Ask, allow the
+    microphone, and speak. Turn on <strong>Speak</strong> to hear
+    answers aloud. Voice works best in Chrome; typing works in every
+    browser.</p>
+  </details>
+
+  <details>
+    <summary>Can I install SolarPulse as an app?</summary>
+    <p>Yes. Use <strong>Install app</strong> in the footer, or your
+    browser menu &rarr; Install app / Add to Home screen (on
+    iPhone/iPad: Share &rarr; Add to Home Screen). It opens
+    full-screen; offline you get a clear offline page. Your private
+    data/API responses are never cached by the app shell.</p>
+  </details>
+
+  <details>
+    <summary>What does Panel Photo Analysis actually check?</summary>
+    <p>Only visible signals: dust-like colour share, dark/shaded
+    regions, brightness, contrast, blue panel share and blur, giving
+    a heuristic visual score and cleaning/shading suggestions. A
+    photo is <strong>not electrical data</strong> &mdash; it cannot
+    confirm generation, cracks, hotspots or faults. Your photo is
+    analysed in memory and not stored; only the result is saved to
+    your account.</p>
+  </details>
+
   <details>
     <summary>I forgot my password. What now?</summary>
     <p>Use <a href="{{ url_for('main.forgot_password') }}">Forgot

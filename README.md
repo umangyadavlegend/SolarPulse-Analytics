@@ -10,7 +10,7 @@ or machine learning.
 There is no fake login, no demo account and no sample-data button.
 Every user sees only their own imports, readings, analytics and history.
 
-![Tests](https://img.shields.io/badge/tests-56%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-62%20passing-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 
 ---
@@ -108,6 +108,48 @@ Every user sees only their own imports, readings, analytics and history.
   daily bar chart, comparison, insights, alerts), **Excel**
   (Summary/Daily/Plants/Alerts/Readings sheets) or **CSV summary**
   via `GET /api/report?format=pdf|xlsx|csv`.
+
+- **Solar Twin what-if simulator**: sliders for extra panels, tilt,
+  dust/soiling, cloud, temperature and cleaning estimate daily/
+  monthly energy and ₹ change from your verified average baseline
+  (or a manual baseline), with transparent physics-informed
+  formulas (cos tilt factor, −0.4%/°C temperature coefficient,
+  cloud attenuation) labelled as estimates. `POST /api/simulate`.
+- **Carbon + money tracker**: verified energy → CO₂ avoided
+  (editable factor, default 0.82 kg/kWh India-grid assumption),
+  trees equivalent, homes powered, ₹ saved at your persisted tariff
+  (default ₹8/kWh), animated counters and a downloadable PNG
+  achievement card. `GET /api/impact`, `GET/POST /api/settings`.
+- **Panel health scores**: heuristic 0–100 + grade A–E per plant
+  (efficiency vs fleet, energy per unit irradiance, stability,
+  completeness) with reasons/actions. `GET /api/health-scores`.
+- **Plant map**: stylised hand-rolled SVG India map (no external
+  tiles/CSP issues), built-in coordinates for 40+ Indian cities,
+  performance-coloured clickable markers; unknown locations listed
+  below. `GET /api/map`.
+- **Leaderboard + gamification**: medals, badges (Peak Performer,
+  Most Efficient, Consistent, Rising Star, Needs Attention),
+  good-day streaks and a weekly champion. `GET /api/leaderboard`.
+- **Smart recommendations**: ranked actions with estimated
+  kWh/₹ gain, effort, confidence and stated method.
+  `GET /api/recommendations`.
+- **Weather-aware forecast**: server-side Open-Meteo fetch (free,
+  no key; cached 1h/city) for plant cities; tomorrow's daylight
+  conditions feed your ML model with a ±MAE uncertainty range.
+  Graceful honest fallback when unreachable. `GET /api/forecast`.
+- **Panel photo analysis**: heuristic visual dust/shading/blur
+  estimate (Pillow) with recommendations and history. A photo is
+  **not electrical data**; the image is analysed in memory and
+  never stored, only the result. `GET/POST /api/photo-analysis`.
+- **Voice AI**: microphone questions (Web Speech API, Chrome best)
+  into the existing assistant, optional spoken answers with mute.
+- **PWA**: installable app (manifest, runtime-generated icons,
+  service worker caching only the static shell + offline page —
+  never API/private data), install button with instructions
+  fallback, theme-color and shortcuts.
+- The **Innovate ▾** menu and dashboard anchor chips reach all new
+  sections; the AI Assistant answers health/impact/recommendation/
+  leaderboard/simulator/map/photo/voice/install/forecast questions.
 
 ## Architecture
 

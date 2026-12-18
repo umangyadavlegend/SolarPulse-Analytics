@@ -213,10 +213,120 @@ SUGGESTED_QUESTIONS = [
     "Which plant is best?",
     "Any alerts for my data?",
     "Predict my energy generation",
-    "Any anomalies in my data?",
-    "What is irradiance?",
-    "How do I download a report?",
+    "What is my panel health score?",
+    "How much CO2 have I avoided?",
+    "What should I improve first?",
 ]
+
+
+def _innovate_answer(lowered: str, rows: list[dict]) -> str | None:
+    """Answers about the innovative features, from verified rows."""
+    from . import innovate
+    if any(w in lowered for w in ("health score", "panel health",
+                                  "health of")):
+        result = innovate.health_scores(rows)
+        if not result["ok"]:
+            return result["message"]
+        parts = [f"{g['name']}: {g['score']:g}/100 "
+                 f"(grade {g['grade']})" for g in result["groups"][:5]]
+        worst = result["groups"][-1]
+        return ("Panel health scores — " + "; ".join(parts) + ". "
+                f"Lowest is {worst['name']}: "
+                + " ".join(worst["actions"])
+                + " See the Panel Health section for reasons. "
+                  "Scores are heuristic, not a certified inspection.")
+    if any(w in lowered for w in ("co2", "carbon", "money saved",
+                                  "saved money", "trees", "impact",
+                                  "rupees", "₹")):
+        result = innovate.impact(rows)
+        if not result["ok"]:
+            return result["message"]
+        return (f"From your verified {result['total_energy_kwh']:g} "
+                f"kWh: about {result['co2_avoided_kg']:g} kg CO₂ "
+                f"avoided (≈{result['trees_equivalent']:g} trees for "
+                f"a year) and roughly "
+                f"₹{result['money_saved_inr']:g} saved at the "
+                "default tariff. Open the Carbon & Money section to "
+                "adjust the tariff/CO₂ assumptions.")
+    if any(w in lowered for w in ("recommend", "improve first",
+                                  "what should i do", "suggestion",
+                                  "optimise", "optimize")):
+        result = innovate.recommendations(rows)
+        if not result["ok"]:
+            return result["message"]
+        top = result["recommendations"][:3]
+        lines = [f"{r['priority']}. {r['title']} — {r['detail']}"
+                 for r in top]
+        return ("Top recommendations from your verified data: "
+                + " ".join(lines)
+                + " Gains are estimates; see Smart Recommendations "
+                  "for methods.")
+    if any(w in lowered for w in ("leaderboard", "ranking",
+                                  "weekly champion", "streak",
+                                  "medal", "badge")):
+        result = innovate.leaderboard(rows)
+        if not result["ok"]:
+            return result["message"]
+        top = result["entries"][:3]
+        parts = [f"{e['medal'] or '#' + str(e['rank'])} {e['name']}"
+                 for e in top]
+        answer = "Leaderboard: " + ", ".join(parts) + "."
+        if result["weekly_champion"]:
+            champ = result["weekly_champion"]
+            answer += (f" Weekly champion is {champ['name']} with "
+                       f"{champ['week_energy_kwh']:g} kWh "
+                       f"({champ['period']}).")
+        return answer
+    if any(w in lowered for w in ("simulator", "what if", "what-if",
+                                  "solar twin", "add panels",
+                                  "more panels", "cleaning help")):
+        base = innovate.baseline(rows)
+        if base["avg_daily_energy_kwh"]:
+            return (f"Open the Solar Twin simulator: your verified "
+                    f"baseline is {base['avg_daily_energy_kwh']:g} "
+                    "kWh/day. Drag sliders for extra panels, tilt, "
+                    "dust, cloud and temperature to see estimated "
+                    "daily/monthly energy and ₹ change, with the "
+                    "formulas shown.")
+        return ("Open the Solar Twin simulator on your dashboard. "
+                "Import verified energy data for a real baseline, "
+                "or type a manual kWh/day baseline to explore "
+                "what-if scenarios.")
+    if any(w in lowered for w in ("map", "where are my plants",
+                                  "plant locations")):
+        result = innovate.map_data(rows)
+        names = [m["name"] for m in result["markers"]]
+        if names:
+            return ("Your plants on the map: " + ", ".join(names)
+                    + ". Open the Plant Map section — marker colours "
+                      "compare each plant with your fleet median.")
+        return ("Import data with a Location column (e.g. Bhopal, "
+                "Chennai, Lucknow) and your plants will appear on "
+                "the Plant Map.")
+    if any(w in lowered for w in ("photo", "picture of", "dust on")):
+        return ("Use Panel Photo Analysis on your dashboard: upload "
+                "a panel photo for a visual dust/shading estimate. "
+                "It is not electrical data and cannot confirm "
+                "generation or faults — your photo is analysed in "
+                "memory and not stored.")
+    if any(w in lowered for w in ("voice", "speak", "talk to you",
+                                  "microphone")):
+        return ("Tap the 🎙️ Voice button next to Ask, allow "
+                "microphone access, and speak your question. Use "
+                "the 🔊 toggle to hear answers spoken. Works best "
+                "in Chrome.")
+    if any(w in lowered for w in ("install", "app on my phone",
+                                  "home screen", "pwa")):
+        return ("SolarPulse can be installed as an app: use the "
+                "Install button in the footer (or your browser "
+                "menu → Add to Home screen). It then opens "
+                "full-screen with an offline fallback page.")
+    if any(w in lowered for w in ("weather", "forecast")):
+        return ("Open the Weather Forecast section: it fetches "
+                "tomorrow's Open-Meteo forecast for your plant "
+                "cities and feeds it into your ML model for a "
+                "generation estimate with an uncertainty range.")
+    return None
 
 _DOMAIN_TOPICS = [
     (("irradiance", "ghi", "w/m"),
@@ -545,6 +655,12 @@ def answer_question(question: str, rows: list[dict] | None = None,
     q = (question or "").strip()
     lowered = q.lower()
     rows = rows or []
+    # Innovative-feature questions (health / impact / recommendations /
+    # leaderboard / simulator / map / photo / voice / install).
+    innovate_answer = _innovate_answer(lowered, rows)
+    if innovate_answer is not None:
+        return {"answer": innovate_answer, "source": "built-in",
+                "suggestions": SUGGESTED_QUESTIONS}
     if any(w in lowered for w in ("alert", "warning for my",
                                   "problems with my plant",
                                   "underperform")):

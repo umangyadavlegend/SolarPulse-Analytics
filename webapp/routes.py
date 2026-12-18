@@ -25,7 +25,13 @@ from .alerts import build_alerts
 from .charts import build_charts
 from .exporter import clean_extracted_text, export_rows, normalise_format
 from .exporter import safe_filename
+from .forecast import build_forecast
+from .innovate import (DEFAULT_CO2_KG_PER_KWH,
+                       DEFAULT_TARIFF_INR_PER_KWH, health_scores,
+                       impact, leaderboard, map_data, recommendations,
+                       simulate)
 from .insights import answer_question, build_insights, maybe_llm_summary
+from .photo import analyse_photo
 from .prediction import predict_with_model, public_model, train_model
 from .reports import build_report
 from .mailer import EmailNotConfigured, EmailSendFailed
@@ -233,6 +239,62 @@ def health():
 @bp.route("/faq")
 def faq():
     return render_template("faq.html")
+
+
+# ----------------------------------------------------------------------
+# PWA: manifest (static), service worker at root scope, offline page,
+# and runtime-generated icons (no binary files in the repo).
+# ----------------------------------------------------------------------
+@bp.route("/sw.js")
+def service_worker():
+    response = current_app.send_static_file("sw.js")
+    response.headers["Service-Worker-Allowed"] = "/"
+    response.headers["Cache-Control"] = "no-cache"
+    response.content_type = "application/javascript"
+    return response
+
+
+@bp.route("/offline")
+def offline():
+    return render_template("offline.html")
+
+
+@bp.route("/icons/icon-<int:size>.png")
+def pwa_icon(size: int):
+    if size not in (32, 180, 192, 512):
+        return jsonify(error="Not found."), 404
+    import io as _io
+
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (size, size), (11, 18, 38))  # navy
+    draw = ImageDraw.Draw(img)
+    # Sun
+    r = size * 0.20
+    cx, cy = size * 0.5, size * 0.36
+    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(245, 158, 11))
+    for angle in range(0, 360, 45):
+        import math as _math
+        x1 = cx + _math.cos(_math.radians(angle)) * r * 1.25
+        y1 = cy + _math.sin(_math.radians(angle)) * r * 1.25
+        x2 = cx + _math.cos(_math.radians(angle)) * r * 1.6
+        y2 = cy + _math.sin(_math.radians(angle)) * r * 1.6
+        draw.line([x1, y1, x2, y2], fill=(251, 191, 36),
+                  width=max(2, size // 64))
+    # Panel grid
+    x0, y0, x1, y1 = size * 0.18, size * 0.66, size * 0.82, size * 0.88
+    draw.rectangle([x0, y0, x1, y1], fill=(29, 78, 216),
+                   outline=(147, 197, 253), width=max(2, size // 96))
+    for i in range(1, 4):
+        x = x0 + (x1 - x0) * i / 4
+        draw.line([x, y0, x, y1], fill=(147, 197, 253),
+                  width=max(1, size // 128))
+    draw.line([x0, (y0 + y1) / 2, x1, (y0 + y1) / 2],
+              fill=(147, 197, 253), width=max(1, size // 128))
+    buffer = _io.BytesIO()
+    img.save(buffer, format="PNG")
+    response = Response(buffer.getvalue(), content_type="image/png")
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
 
 
 @bp.route("/profile", methods=["GET", "POST"])
@@ -879,6 +941,8 @@ def api_delete_all_data():
             dbmod.pending_imports.c.user_id == g.user["id"]))
         conn.execute(delete(dbmod.alert_dismissals).where(
             dbmod.alert_dismissals.c.user_id == g.user["id"]))
+        conn.execute(delete(dbmod.photo_analyses).where(
+            dbmod.photo_analyses.c.user_id == g.user["id"]))
     return jsonify(ok=True, imports_deleted=imports_deleted or 0,
                    readings_deleted=readings_deleted or 0)
 
@@ -1147,3 +1211,176 @@ def api_report():
     response.headers["Content-Disposition"] = (
         f'attachment; filename="solarpulse-report.{ext}"')
     return response
+
+
+# ----------------------------------------------------------------------
+# Innovative features: Solar Twin, impact, health, map, leaderboard,
+# recommendations, weather forecast, panel photo analysis.
+# All computed from the signed-in user's verified readings only.
+# ----------------------------------------------------------------------
+def _user_settings(conn, user_id: int) -> dict:
+    row = conn.execute(
+        select(dbmod.user_settings).where(
+            dbmod.user_settings.c.user_id == user_id)
+    ).mappings().first()
+    if row is None:
+        return {"tariff_inr_per_kwh": DEFAULT_TARIFF_INR_PER_KWH,
+                "co2_kg_per_kwh": DEFAULT_CO2_KG_PER_KWH}
+    return {"tariff_inr_per_kwh": float(row["tariff_inr_per_kwh"]),
+            "co2_kg_per_kwh": float(row["co2_kg_per_kwh"])}
+
+
+@bp.route("/api/settings", methods=["GET", "POST"])
+@login_required_api
+def api_settings():
+    if request.method == "GET":
+        with _engine().connect() as conn:
+            return jsonify(settings=_user_settings(conn, g.user["id"]))
+    payload = request.get_json(silent=True) or {}
+    try:
+        tariff = float(payload.get("tariff_inr_per_kwh"))
+        co2 = float(payload.get("co2_kg_per_kwh"))
+    except (TypeError, ValueError):
+        return jsonify(error="Tariff and CO2 factor must be numbers."), 400
+    if not 0 <= tariff <= 100:
+        return jsonify(error="Tariff must be between ₹0 and "
+                             "₹100 per kWh."), 400
+    if not 0 <= co2 <= 5:
+        return jsonify(error="CO2 factor must be between 0 and "
+                             "5 kg per kWh."), 400
+    with _engine().begin() as conn:
+        existing = conn.execute(
+            select(dbmod.user_settings.c.user_id).where(
+                dbmod.user_settings.c.user_id == g.user["id"])).first()
+        values = {"tariff_inr_per_kwh": tariff,
+                  "co2_kg_per_kwh": co2,
+                  "updated_at": dbmod.utcnow()}
+        if existing is None:
+            conn.execute(insert(dbmod.user_settings).values(
+                user_id=g.user["id"], **values))
+        else:
+            conn.execute(update(dbmod.user_settings).where(
+                dbmod.user_settings.c.user_id == g.user["id"]
+            ).values(**values))
+    return jsonify(ok=True, settings={
+        "tariff_inr_per_kwh": tariff, "co2_kg_per_kwh": co2})
+
+
+@bp.route("/api/simulate", methods=["POST"])
+@login_required_api
+def api_simulate():
+    if _rate_limited(f"simulate:{g.user['id']}", 240, 600):
+        return jsonify(error="Too many simulations. Please wait a "
+                             "minute and try again."), 429
+    payload = request.get_json(silent=True) or {}
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+        settings = _user_settings(conn, g.user["id"])
+    try:
+        result = simulate(rows, payload,
+                          tariff=settings["tariff_inr_per_kwh"])
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(result)
+
+
+@bp.route("/api/impact")
+@login_required_api
+def api_impact():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+        settings = _user_settings(conn, g.user["id"])
+    return jsonify(impact(rows,
+                          tariff=settings["tariff_inr_per_kwh"],
+                          co2_factor=settings["co2_kg_per_kwh"]))
+
+
+@bp.route("/api/health-scores")
+@login_required_api
+def api_health_scores():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    return jsonify(health_scores(rows))
+
+
+@bp.route("/api/map")
+@login_required_api
+def api_map():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    return jsonify(map_data(rows))
+
+
+@bp.route("/api/leaderboard")
+@login_required_api
+def api_leaderboard():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    return jsonify(leaderboard(rows))
+
+
+@bp.route("/api/recommendations")
+@login_required_api
+def api_recommendations():
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+        settings = _user_settings(conn, g.user["id"])
+    return jsonify(recommendations(
+        rows, tariff=settings["tariff_inr_per_kwh"]))
+
+
+@bp.route("/api/forecast")
+@login_required_api
+def api_forecast():
+    if _rate_limited(f"forecast:{g.user['id']}", 60, 600):
+        return jsonify(error="Too many forecast requests. Please "
+                             "wait a minute and try again."), 429
+    city = (request.args.get("city") or "").strip()[:60] or None
+    with _engine().connect() as conn:
+        rows = _user_readings(conn, g.user["id"], include_extra=True)
+    return jsonify(build_forecast(rows, city=city))
+
+
+@bp.route("/api/photo-analysis", methods=["GET", "POST"])
+@login_required_api
+def api_photo_analysis():
+    if request.method == "GET":
+        with _engine().connect() as conn:
+            rows = conn.execute(
+                select(dbmod.photo_analyses).where(
+                    dbmod.photo_analyses.c.user_id == g.user["id"])
+                .order_by(dbmod.photo_analyses.c.id.desc()).limit(20)
+            ).mappings().all()
+        history = []
+        for row in rows:
+            try:
+                result = json.loads(row["result_json"] or "{}")
+            except (ValueError, TypeError):
+                result = {}
+            history.append({
+                "id": row["id"], "plant": row["plant"],
+                "filename": row["filename"],
+                "created_at": row["created_at"].isoformat()
+                if row["created_at"] else None,
+                "result": result})
+        return jsonify(history=history,
+                       note="Only analysis results are stored — "
+                            "your photos themselves are never saved.")
+    if _rate_limited(f"photo:{g.user['id']}", 60, 600):
+        return jsonify(error="Too many photo analyses. Please wait "
+                             "a minute and try again."), 429
+    uploaded = request.files.get("photo")
+    if uploaded is None or not uploaded.filename:
+        return jsonify(error="Please choose a panel photo."), 400
+    plant = (request.form.get("plant") or "").strip()[:80]
+    try:
+        result = analyse_photo(uploaded.read(), plant=plant)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    with _engine().begin() as conn:
+        conn.execute(insert(dbmod.photo_analyses).values(
+            user_id=g.user["id"], plant=plant,
+            filename=uploaded.filename[:255],
+            result_json=json.dumps(result),
+            created_at=dbmod.utcnow()))
+    return jsonify(result)

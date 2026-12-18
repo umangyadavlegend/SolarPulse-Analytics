@@ -10,7 +10,7 @@ or machine learning.
 There is no fake login, no demo account and no sample-data button.
 Every user sees only their own imports, readings, analytics and history.
 
-![Tests](https://img.shields.io/badge/tests-42%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-45%20passing-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 
 ---
@@ -43,6 +43,15 @@ Every user sees only their own imports, readings, analytics and history.
   *unsupported/unrelated* — with a plain-English reason.
 - Extraction preview with **editable rows**, column mapping to the
   canonical solar schema, and a validation report.
+- **Solar check first**: before import, every file gets an explicit
+  solar-or-not analysis (verdict, 0–100 score, reasons and missing
+  signals from recognised solar columns/units/terminology). Clearly
+  non-solar files are blocked server-side; borderline files need the
+  user to explicitly confirm "this is solar data". The chosen file
+  can be removed/cleared at any stage (the pending preview is deleted
+  server-side), and the flow is shown as 1 Choose file → 2 Solar
+  check → 3 Preview & verify → 4 Import, with a "Verified by you"
+  state before confirming.
 - **Verification gate**: nothing is imported until the signed-in user
   reviews and explicitly confirms. Photographs and unverified OCR
   never enter analytics/ML. Missing values stay missing.

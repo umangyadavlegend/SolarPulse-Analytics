@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, insert, select, update
 from solarpulse.analytics import correlation, daily_energy, predict_power, summarise
 from solarpulse.config import Settings
 from solarpulse.models import FileCategory
+from solarpulse.classification import solar_relevance
 from solarpulse.pipeline import process_bytes, verify_and_standardise
 from solarpulse.standardization import CANONICAL_SCHEMA
 
@@ -594,6 +595,9 @@ def api_upload():
             errors_json=json.dumps(result.errors),
             text_preview=result.text[:4000],
             created_at=now, expires_at=now + timedelta(hours=2)))
+    solar = solar_relevance(
+        result.detection.detected_format, result.rows, result.text,
+        category=result.category, mapping=result.suggested_mapping)
     preview_rows = result.rows[:100]
     validation = result.validation.to_dict()
     validation["issues"] = validation.get("issues", [])[:50]
@@ -615,10 +619,33 @@ def api_upload():
         detected_parameters=result.detected_parameters,
         text_preview=clean_text,
         text_truncated=text_truncated,
+        solar=solar,
         importable=result.category not in (
             FileCategory.SOLAR_PANEL_PHOTOGRAPH,
-            FileCategory.UNSUPPORTED_OR_UNRELATED) and bool(result.rows),
+            FileCategory.UNSUPPORTED_OR_UNRELATED)
+        and bool(result.rows) and solar["import_allowed"],
     )
+
+
+
+@bp.route("/api/imports/<pending_id>/preview", methods=["DELETE"])
+@bp.route("/api/imports/<pending_id>/clear", methods=["DELETE"])
+@login_required_api
+def api_clear_preview(pending_id: str):
+    """Discard a pending extraction preview (clear/remove chosen file).
+
+    Ownership enforced: another user's preview is indistinguishable
+    from a missing one (404). CSRF is enforced globally for DELETE.
+    Imported data, analytics and history are untouched.
+    """
+    with _engine().begin() as conn:
+        deleted = conn.execute(delete(dbmod.pending_imports).where(
+            dbmod.pending_imports.c.id == pending_id,
+            dbmod.pending_imports.c.user_id == g.user["id"])).rowcount
+    if not deleted:
+        return jsonify(error="Import preview not found or already "
+                             "cleared."), 404
+    return jsonify(ok=True, cleared=True)
 
 
 @bp.route("/api/imports/<pending_id>/confirm", methods=["POST"])
@@ -649,13 +676,34 @@ def api_confirm_import(pending_id: str):
             return jsonify(error="Import preview expired. "
                                  "Please upload the file again."), 410
         category = FileCategory(pending["category"])
+        original_rows = json.loads(pending["rows_json"])
+        mapping = json.loads(pending["mapping_json"])
+        # Solar-or-not gate, enforced server-side (not just in the UI).
+        # Recomputed deterministically from the stored preview so no
+        # schema migration is needed and it cannot be spoofed.
+        solar = solar_relevance(
+            pending["detected_format"], original_rows,
+            pending["text_preview"] or "", category=category,
+            mapping=mapping)
+        if solar["verdict"] == "not_solar":
+            return jsonify(
+                error="This does not look like solar data (score "
+                      f"{solar['score']}/100), so it cannot be imported "
+                      "into solar analytics. Clear the file and upload "
+                      "solar data instead.",
+                solar=solar), 422
+        if solar["requires_acknowledgement"] and \
+                payload.get("solar_acknowledged") is not True:
+            return jsonify(
+                error="This data is only possibly solar (score "
+                      f"{solar['score']}/100). Tick 'I confirm this is "
+                      "solar data' to proceed.",
+                solar=solar), 422
         if category in (FileCategory.SOLAR_PANEL_PHOTOGRAPH,
                         FileCategory.UNSUPPORTED_OR_UNRELATED):
             return jsonify(
                 error="This file cannot enter analytics: "
                       + pending["classification_reason"]), 422
-        original_rows = json.loads(pending["rows_json"])
-        mapping = json.loads(pending["mapping_json"])
         rows = original_rows
         if edited_rows:
             rows = list(original_rows)
@@ -713,8 +761,8 @@ def api_confirm_import(pending_id: str):
             conn.execute(insert(dbmod.readings), bulk[start:start + 1000])
         conn.execute(delete(dbmod.pending_imports).where(
             dbmod.pending_imports.c.id == pending_id))
-    return jsonify(ok=True, import_id=import_id,
-                   rows_imported=len(standardised),
+    return jsonify(ok=True, verified=True, import_id=import_id,
+                   rows_imported=len(standardised), solar=solar,
                    validation=report.to_dict())
 
 

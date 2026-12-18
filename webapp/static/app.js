@@ -32,6 +32,7 @@ function el(tag, text, className) {
 }
 
 let currentPreview = null;
+let selectedFile = null;
 
 const DOWNLOAD_FORMATS = ["csv", "tsv", "json", "xml", "md", "txt", "xlsx", "pdf"];
 
@@ -45,9 +46,58 @@ function downloadButtons(container, baseUrl) {
   });
 }
 
+function formatFileSize(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+}
+
+function setStep(step) {
+  document.querySelectorAll("#import-steps li").forEach(function (li) {
+    const n = Number(li.dataset.step);
+    li.classList.toggle("step-active", n === step);
+    li.classList.toggle("step-done", n < step);
+  });
+}
+
+function chooseFile(file) {
+  selectedFile = file;
+  document.getElementById("chosen-file-info").textContent =
+    "📄 " + file.name + " (" + formatFileSize(file.size) + ")";
+  document.getElementById("chosen-file").hidden = false;
+  document.getElementById("upload-status").textContent =
+    "File chosen. Click Analyse file to run the solar check and " +
+    "extract a preview, or Remove to clear it.";
+  setStep(1);
+}
+
+function resetUploadUI(message) {
+  selectedFile = null;
+  currentPreview = null;
+  const input = document.getElementById("file-input");
+  if (input) input.value = "";
+  document.getElementById("chosen-file").hidden = true;
+  document.getElementById("preview").hidden = true;
+  document.getElementById("upload-status").textContent = message || "";
+  setStep(1);
+}
+
+async function clearChosenFile() {
+  // Discard the server-side pending preview too, if one exists.
+  if (currentPreview && currentPreview.pending_id) {
+    try {
+      await api("/api/imports/" + currentPreview.pending_id + "/preview",
+        { method: "DELETE" });
+    } catch (err) { /* already gone/expired: clearing UI is still right */ }
+  }
+  resetUploadUI("File cleared. Choose another file to start again.");
+}
+
 async function uploadFile(file) {
   const status = document.getElementById("upload-status");
-  status.textContent = "⏳ Uploading and extracting " + file.name + " ...";
+  setStep(2);
+  status.textContent = "⏳ Analysing whether " + file.name +
+    " is solar data and extracting a preview ...";
   const form = new FormData();
   form.append("file", file);
   try {
@@ -56,8 +106,53 @@ async function uploadFile(file) {
     status.textContent = "";
     renderPreview(data);
   } catch (err) {
-    status.textContent = err.message;
+    // Keep the chosen-file bar so the user can retry or Remove.
+    status.textContent = "❌ " + err.message;
+    setStep(1);
   }
+}
+
+function renderSolarPanel(data) {
+  const panel = document.getElementById("solar-panel");
+  panel.textContent = "";
+  const solar = data.solar || {};
+  panel.className = "solar-panel solar-" + (solar.verdict || "unknown");
+  panel.appendChild(el("h4",
+    (solar.label || "Solar check") + " — score " +
+    (solar.score !== undefined ? solar.score : "?") + "/100"));
+  if (solar.reasons && solar.reasons.length) {
+    const list = el("ul");
+    solar.reasons.forEach(function (r) { list.appendChild(el("li", r)); });
+    panel.appendChild(list);
+  }
+  if (solar.missing_signals && solar.missing_signals.length) {
+    panel.appendChild(el("p",
+      "Missing signals: " + solar.missing_signals.join("; ") + ".",
+      "muted"));
+  }
+  if (solar.verdict === "not_solar") {
+    panel.appendChild(el("p",
+      "Import is blocked: this cannot enter solar analytics. " +
+      "Clear the file and upload solar data instead."));
+  } else if (solar.requires_acknowledgement) {
+    panel.appendChild(el("p",
+      "The check is not certain. Review the preview below and tick " +
+      "\"I confirm this is solar data\" if it really is solar."));
+  }
+}
+
+function updateVerifiedState() {
+  const button = document.getElementById("confirm-button");
+  const badge = document.getElementById("verified-badge");
+  if (!currentPreview) { badge.hidden = true; return; }
+  const reviewed = document.getElementById("confirm-checkbox").checked;
+  const ackNeeded = !!(currentPreview.solar &&
+    currentPreview.solar.requires_acknowledgement);
+  const acked = document.getElementById("solar-ack-checkbox").checked;
+  const verified = reviewed && (!ackNeeded || acked) &&
+    currentPreview.importable;
+  badge.hidden = !verified;
+  button.disabled = !verified;
 }
 
 function renderPreview(data) {
@@ -65,6 +160,7 @@ function renderPreview(data) {
   box.hidden = false;
   document.getElementById("preview-title").textContent =
     "Extraction preview: " + data.filename;
+  renderSolarPanel(data);
   document.getElementById("preview-meta").textContent =
     "Detected format: " + data.detected_format +
     " | Classification: " + data.category.replace(/_/g, " ") +
@@ -140,11 +236,17 @@ function renderPreview(data) {
     "/api/imports/" + data.pending_id + "/download");
 
   document.getElementById("confirm-checkbox").checked = false;
+  document.getElementById("solar-ack-checkbox").checked = false;
+  document.getElementById("solar-ack-label").hidden =
+    !(data.solar && data.solar.requires_acknowledgement);
   const button = document.getElementById("confirm-button");
-  button.disabled = !data.importable;
   button.textContent = data.importable
     ? "Confirm import of all " + data.total_rows + " row(s)"
-    : "This file cannot be imported into analytics";
+    : (data.solar && data.solar.verdict === "not_solar"
+        ? "Blocked: not solar data"
+        : "This file cannot be imported into analytics");
+  setStep(3);
+  updateVerifiedState();
 }
 
 async function confirmImport() {
@@ -153,6 +255,14 @@ async function confirmImport() {
   if (!document.getElementById("confirm-checkbox").checked) {
     status.textContent =
       "Please review the data and tick the confirmation box first.";
+    return;
+  }
+  const ackNeeded = !!(currentPreview.solar &&
+    currentPreview.solar.requires_acknowledgement);
+  const acked = document.getElementById("solar-ack-checkbox").checked;
+  if (ackNeeded && !acked) {
+    status.textContent =
+      "Please tick \"I confirm this is solar data\" first.";
     return;
   }
   const rows = currentPreview.rows.map(function (row) {
@@ -173,17 +283,18 @@ async function confirmImport() {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_confirmed: true, rows: rows }),
+        body: JSON.stringify({ user_confirmed: true, rows: rows,
+        solar_acknowledged: acked }),
       });
-    status.textContent = "✅ Imported " + data.rows_imported +
-      " verified row(s) into your account.";
-    document.getElementById("preview").hidden = true;
-    currentPreview = null;
+    const importedRows = data.rows_imported;
+    resetUploadUI("✅ Verified & imported " + importedRows +
+      " row(s) into your account. Analytics and history updated below.");
+    setStep(4);
     await Promise.all([loadAnalytics(), loadHistory(), loadInsights()]);
   } catch (err) {
     status.textContent = "❌ " + err.message;
-    button.disabled = false;
     button.textContent = originalLabel;
+    updateVerifiedState();
   }
 }
 
@@ -420,8 +531,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const zone = document.getElementById("drop-zone");
   if (input) {
     input.addEventListener("change", function () {
-      if (input.files.length) uploadFile(input.files[0]);
-      input.value = "";
+      if (input.files.length) chooseFile(input.files[0]);
     });
   }
   if (zone) {
@@ -437,11 +547,23 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     zone.addEventListener("drop", function (event) {
       const files = event.dataTransfer.files;
-      if (files.length) uploadFile(files[0]);
+      if (files.length) chooseFile(files[0]);
     });
   }
   const confirm = document.getElementById("confirm-button");
   if (confirm) confirm.addEventListener("click", confirmImport);
+  const analyse = document.getElementById("analyse-button");
+  if (analyse) analyse.addEventListener("click", function () {
+    if (selectedFile) uploadFile(selectedFile);
+  });
+  const remove = document.getElementById("remove-file-button");
+  if (remove) remove.addEventListener("click", clearChosenFile);
+  const clearPreview = document.getElementById("clear-preview-button");
+  if (clearPreview) clearPreview.addEventListener("click", clearChosenFile);
+  ["confirm-checkbox", "solar-ack-checkbox"].forEach(function (id) {
+    const box = document.getElementById(id);
+    if (box) box.addEventListener("change", updateVerifiedState);
+  });
   const deleteAll = document.getElementById("delete-all-button");
   if (deleteAll) deleteAll.addEventListener("click", deleteAllData);
   const helpButton = document.getElementById("help-button");

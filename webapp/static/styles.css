@@ -127,3 +127,24 @@ pre {
 .profile-facts dd { margin: 0; }
 .faq h2 { margin-top: 1.4rem; font-size: 1.08rem; }
 details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
+
+/* Import steps, chosen file, solar check, verified state */
+.import-steps { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none;
+  padding: 0; margin: 0.75rem 0; }
+.import-steps li { border: 1px solid var(--border); border-radius: 999px;
+  padding: 0.3rem 0.8rem; color: var(--muted); background: var(--surface-2); }
+.import-steps li.step-active { border-color: var(--accent); color: var(--accent-dark);
+  font-weight: 700; background: #fffbeb; }
+.import-steps li.step-done { color: var(--ok); border-color: #bbf7d0; background: #f0fdf4; }
+.chosen-file { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
+  margin: 0.75rem 0; padding: 0.6rem 0.8rem; border: 1px solid var(--border);
+  border-radius: 0.5rem; background: var(--surface-2); }
+.chosen-file .button { margin-right: 0; }
+.solar-panel { border: 1px solid var(--border); border-left: 5px solid var(--muted);
+  border-radius: 0.5rem; padding: 0.75rem 1rem; margin: 0.75rem 0; }
+.solar-panel h4 { margin: 0 0 0.4rem; }
+.solar-panel ul { margin: 0.3rem 0; padding-left: 1.2rem; }
+.solar-solar { border-left-color: var(--ok); background: #f0fdf4; }
+.solar-possibly_solar { border-left-color: var(--accent); background: #fffbeb; }
+.solar-not_solar { border-left-color: var(--err); background: #fef2f2; }
+.verified-badge { color: var(--ok); font-weight: 700; }

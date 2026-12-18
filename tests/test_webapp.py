@@ -130,8 +130,11 @@ class WebAppTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return response.get_json()
 
-    def confirm(self, client, pending_id, rows=None):
+    def confirm(self, client, pending_id, rows=None,
+                solar_acknowledged=None):
         body = {"user_confirmed": True}
+        if solar_acknowledged is not None:
+            body["solar_acknowledged"] = solar_acknowledged
         if rows is not None:
             body["rows"] = rows
         return client.post(
@@ -547,6 +550,105 @@ class WebAppTestCase(unittest.TestCase):
         self.assertLess(elapsed, 20)
         analytics = self.client.get("/api/analytics").get_json()
         self.assertEqual(analytics["summary"]["row_count"], 2000)
+
+
+    def test_solar_check_verdicts_and_gate(self):
+        self.login_user(self.client)
+        # Clearly solar: verdict solar, confirm works without ack.
+        preview = self.upload_csv(
+            self.client,
+            b"timestamp,irradiance_w_m2,power_w,energy_kwh\n"
+            b"2026-01-01 10:00:00,800,500,1.2\n"
+            b"2026-01-01 11:00:00,850,540,1.3\n", "solar.csv")
+        self.assertEqual(preview["solar"]["verdict"], "solar")
+        self.assertGreaterEqual(preview["solar"]["score"], 55)
+        self.assertTrue(preview["solar"]["reasons"])
+        self.assertFalse(preview["solar"]["requires_acknowledgement"])
+        self.assertTrue(preview["importable"])
+        response = self.confirm(self.client, preview["pending_id"])
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.get_json()["verified"])
+
+        # Clearly non-solar: verdict not_solar, confirm blocked
+        # server-side, nothing stored.
+        preview = self.upload_csv(
+            self.client,
+            b"employee,department,salary,date\n"
+            b"Asha,HR,50000,2026-01-01\n"
+            b"Ravi,Sales,60000,2026-01-02\n", "employees.csv")
+        self.assertEqual(preview["solar"]["verdict"], "not_solar")
+        self.assertFalse(preview["importable"])
+        response = self.confirm(self.client, preview["pending_id"],
+                                solar_acknowledged=True)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("not look like solar", response.get_json()["error"])
+        analytics = self.client.get("/api/analytics").get_json()
+        self.assertEqual(analytics["summary"]["row_count"], 2)
+        history = self.client.get("/api/history").get_json()
+        self.assertEqual(len(history["imports"]), 1)
+
+    def test_borderline_solar_requires_acknowledgement(self):
+        self.login_user(self.client)
+        preview = self.upload_csv(
+            self.client,
+            b"date,temperature_c,humidity_pct,voltage_v\n"
+            b"2026-01-01,30,40,36.5\n"
+            b"2026-01-02,31,42,36.8\n", "borderline.csv")
+        self.assertEqual(preview["solar"]["verdict"], "possibly_solar")
+        self.assertTrue(preview["solar"]["requires_acknowledgement"])
+        # Without acknowledgement: blocked server-side.
+        response = self.confirm(self.client, preview["pending_id"])
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("possibly solar", response.get_json()["error"])
+        self.assertEqual(
+            self.client.get("/api/analytics").get_json()
+            ["summary"]["row_count"], 0)
+        # With explicit acknowledgement: imports.
+        response = self.confirm(self.client, preview["pending_id"],
+                                solar_acknowledged=True)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.get_json()["rows_imported"], 2)
+
+    def test_clear_pending_preview(self):
+        self.login_user(self.client)
+        preview = self.upload_csv(
+            self.client,
+            b"timestamp,irradiance_w_m2,power_w\n"
+            b"2026-01-01 10:00:00,800,500\n", "solar.csv")
+        pending_id = preview["pending_id"]
+        # CSRF required.
+        response = self.client.delete(
+            f"/api/imports/{pending_id}/preview")
+        self.assertEqual(response.status_code, 400)
+        # Another user cannot clear it (404, preview survives).
+        other = self.app.test_client()
+        self.login_user(other, email="other@example.com")
+        response = other.delete(
+            f"/api/imports/{pending_id}/preview",
+            headers={"X-CSRF-Token": self.csrf_cookie(other)})
+        self.assertEqual(response.status_code, 404)
+        # Owner clears it.
+        response = self.client.delete(
+            f"/api/imports/{pending_id}/preview",
+            headers={"X-CSRF-Token": self.csrf_cookie(self.client)})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.get_json()["cleared"])
+        # Afterwards confirm and preview-download are gone; no data stored.
+        self.assertEqual(
+            self.confirm(self.client, pending_id).status_code, 404)
+        self.assertEqual(self.client.get(
+            f"/api/imports/{pending_id}/download?format=csv"
+        ).status_code, 404)
+        self.assertEqual(
+            self.client.get("/api/analytics").get_json()
+            ["summary"]["row_count"], 0)
+        self.assertEqual(
+            self.client.get("/api/history").get_json()["imports"], [])
+        # Clearing twice is a clean 404.
+        response = self.client.delete(
+            f"/api/imports/{pending_id}/preview",
+            headers={"X-CSRF-Token": self.csrf_cookie(self.client)})
+        self.assertEqual(response.status_code, 404)
 
     def test_extracted_text_is_cleaned(self):
         from webapp.exporter import clean_extracted_text

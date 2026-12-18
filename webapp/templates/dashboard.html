@@ -11,20 +11,35 @@
   <h2>&#11014;&#65039; Import solar data</h2>
   <p>Supported: CSV, XLSX, XLS, JSON, XML, Parquet, TXT, TSV, Markdown, PDF,
   DOCX, JPG, JPEG, PNG, WEBP. Extracted data is shown for your review first;
-  nothing is imported until you confirm it. For large files the preview shows
+  nothing is imported until you confirm it. First we check whether the data is solar at all; non-solar files are blocked. For large files the preview shows
   the first 100 rows for editing, but confirming imports <strong>all</strong> rows.</p>
+  <ol id="import-steps" class="import-steps">
+    <li data-step="1" class="step-active">1. Choose file</li>
+    <li data-step="2">2. Solar check</li>
+    <li data-step="3">3. Preview &amp; verify</li>
+    <li data-step="4">4. Import</li>
+  </ol>
   <div id="drop-zone" class="drop-zone" tabindex="0">
     <p>Drag and drop a file here, or</p>
     <label class="button" for="file-input">Choose file</label>
     <input id="file-input" type="file" hidden
       accept=".csv,.xlsx,.xls,.json,.xml,.parquet,.txt,.tsv,.md,.markdown,.pdf,.docx,.jpg,.jpeg,.png,.webp">
   </div>
+  <div id="chosen-file" class="chosen-file" hidden>
+    <span id="chosen-file-info"></span>
+    <button id="analyse-button" class="button" type="button">
+      Analyse file</button>
+    <button id="remove-file-button" class="button button-secondary"
+      type="button">&#10005; Remove</button>
+  </div>
   <p id="upload-status" class="muted" role="status"></p>
   <div id="preview" hidden>
     <h3 id="preview-title"></h3>
+    <div id="solar-panel" class="solar-panel" role="status"></div>
     <p id="preview-meta"></p>
     <div id="preview-warnings"></div>
     <div id="preview-validation"></div>
+    <h4>Extracted content preview</h4>
     <div class="table-wrap"><table id="preview-table"></table></div>
     <details id="preview-text-wrap" hidden>
       <summary>Extracted text (cleaned preview)</summary>
@@ -34,11 +49,19 @@
       <span class="muted">Download extracted data:</span>
       <span id="preview-downloads"></span>
     </div>
+    <label class="confirm-label" id="solar-ack-label" hidden>
+      <input type="checkbox" id="solar-ack-checkbox">
+      I confirm this is solar data (the solar check was not certain).
+    </label>
     <label class="confirm-label">
       <input type="checkbox" id="confirm-checkbox">
       I have reviewed this extracted data and confirm it is correct to import.
     </label>
+    <p id="verified-badge" class="verified-badge" hidden>
+      &#9989; Verified by you &mdash; ready to import.</p>
     <button id="confirm-button" class="button" type="button">Confirm import</button>
+    <button id="clear-preview-button" class="button button-secondary"
+      type="button">&#10005; Clear / remove file</button>
   </div>
 </section>
 
